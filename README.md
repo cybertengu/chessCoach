@@ -219,6 +219,10 @@ Everything can be done from the keyboard. Press `?` in the app for the full list
 
 `:` opens a command line at the bottom: `:e` open a file, `:paste`, `:cc` Chess.com,
 `:q` quit, `:help`. Arrow keys, Home/End and the Ctrl shortcuts also work.
+Moves can be typed in any case (`:nf3`, `:o-o`), with one rule from chess
+notation: a lowercase `b` is the b-file, so `:bxc5` is the b-pawn's capture
+when there is one, and `:Bxc5` the bishop's (`:bd4`, which no pawn can play,
+is the bishop).
 Single-letter keys are ignored while you type in a text box.
 
 ## Credits

@@ -477,7 +477,7 @@ def test_practice_moves_can_be_typed_on_the_command_line(qapp, monkeypatch):
     assert not window.review.used_hint and not window.revealed_now
     window.command_line.setText(":")
 
-    QTest.keyClicks(window.command_line, "Bc")
+    QTest.keyClicks(window.command_line, "bc")  # lowercase works too
     assert window.board.preview_move() is None  # not a full move yet
     QTest.keyClicks(window.command_line, "4")
     assert window.board.preview_move() == chess.Move.from_uci("f1c4")  # blue preview arrow
