@@ -163,6 +163,47 @@ class LineResult:
     command: str | None = None  # e.g. "open", "quit"
     move: chess.Move | None = None
     error: str | None = None
+    note: str | None = None  # e.g. which piece a lowercase "b" move was read as
+
+
+def _san_spellings(text: str) -> list[str]:
+    """``text`` as typed, then forgiving spellings of it: any case for pieces and castling.
+
+    In SAN capitals are pieces (N B R Q K) and a-h are files, so a typed move
+    is first read exactly as written: "bxc5" is the b-pawn, as in standard
+    notation. Only if that's no legal move is the first letter read as a
+    piece ("nc4" -> "Nc4", "bc4" -> "Bc4") or, for a capital, as a file.
+    """
+    low = text.lower()
+    spellings = [text]
+    if low.rstrip("+#!?") in ("o-o", "o-o-o"):
+        spellings.append(low.upper())
+    if low[0] in "nbrqk":
+        spellings.append(low[0].upper() + low[1:])  # a piece move
+    spellings.append(low)  # a pawn move, e.g. "Bxc5" typed for the b-pawn
+    return list(dict.fromkeys(spellings))
+
+
+def _parse_move(text: str, board: chess.Board) -> tuple[chess.Move | None, str | None]:
+    """A legal move from SAN in any case or from UCI, and a note when lowercase "b" is ambiguous."""
+    for spelling in _san_spellings(text):
+        try:
+            move = board.parse_san(spelling)
+        except ValueError:
+            continue
+        note = None
+        if text[0] == "b" and board.piece_type_at(move.from_square) == chess.PAWN:
+            try:
+                board.parse_san("B" + text[1:])
+                note = f"{text} is the b-pawn; type B{text[1:]} for the bishop."
+            except ValueError:
+                pass
+        return move, note
+    try:
+        move = chess.Move.from_uci(text.lower())
+    except ValueError:
+        return None, None
+    return (move, None) if move in board.legal_moves else (None, None)
 
 
 def parse_command_line(text: str, board: chess.Board | None) -> LineResult:
@@ -174,14 +215,7 @@ def parse_command_line(text: str, board: chess.Board | None) -> LineResult:
         return LineResult(command=LINE_COMMANDS[text.lower()])
     if board is None:
         return LineResult(error=f"Not a command: {text}")
-    try:
-        return LineResult(move=board.parse_san(text))
-    except ValueError:
-        pass
-    try:
-        move = chess.Move.from_uci(text.lower())
-        if move in board.legal_moves:
-            return LineResult(move=move)
-    except ValueError:
-        pass
+    move, note = _parse_move(text, board)
+    if move is not None:
+        return LineResult(move=move, note=note)
     return LineResult(error=f"Not a legal move or command: {text}")

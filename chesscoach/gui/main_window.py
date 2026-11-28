@@ -1012,6 +1012,8 @@ class MainWindow(QMainWindow):
             extra = "" if playable is not None else " (moves can be typed while solving a puzzle)"
             self.statusBar().showMessage(result.error + extra, 4000)
         elif result.move is not None:
+            if result.note:
+                self.statusBar().showMessage(result.note, 6000)
             self._attempt_made(result.move)
         elif result.command:
             {

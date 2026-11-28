@@ -84,8 +84,41 @@ def test_line_moves(text, uci):
     assert parse_command_line(text, chess.Board()).move == chess.Move.from_uci(uci)
 
 
+@pytest.mark.parametrize("text,uci", [
+    ("nf3", "g1f3"), ("NF3", "g1f3"), ("nF3", "g1f3"), ("E4", "e2e4"),
+])
+def test_line_moves_in_any_case(text, uci):
+    result = parse_command_line(text, chess.Board())
+    assert result.move == chess.Move.from_uci(uci) and result.note is None
+
+
+# White: pawn b4, bishop e3, knights b1 and f3, rooks a1 and h1 (castling allowed).
+# Black's pawn on c5 can be taken by the b-pawn or the bishop.
+BOTH_TAKE = "4k3/8/8/2p5/1P6/4BN2/8/RN2K2R w K - 0 1"
+
+
+@pytest.mark.parametrize("text,uci,note", [
+    ("bxc5", "b4c5", "bxc5 is the b-pawn; type Bxc5 for the bishop."),  # standard SAN: the pawn
+    ("Bxc5", "e3c5", None),
+    ("bd4", "e3d4", None),  # no pawn move is written "bd4": the bishop
+    ("nbd2", "b1d2", None),  # disambiguation keeps working
+    ("rg1", "h1g1", None),
+    ("o-o", "e1g1", None),
+    ("kd2", "e1d2", None),
+])
+def test_lowercase_moves_and_the_b_file(text, uci, note):
+    result = parse_command_line(text, chess.Board(BOTH_TAKE))
+    assert (result.move, result.note) == (chess.Move.from_uci(uci), note)
+
+
+def test_a_capital_b_falls_back_to_the_pawn():
+    board = chess.Board("4k3/8/8/2p5/1P6/8/8/4K3 w - - 0 1")  # no bishop
+    assert parse_command_line("Bxc5", board).move == chess.Move.from_uci("b4c5")
+
+
 def test_line_errors():
     assert parse_command_line("Ke5", chess.Board()).error
+    assert parse_command_line("ke5", chess.Board()).error
     assert parse_command_line("Nf3", None).error
     assert parse_command_line("  ", chess.Board()) == parse_command_line("", None)
 

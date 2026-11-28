@@ -551,6 +551,8 @@ class PracticeWindow(QDialog):
                 extra = " (press u to undo your last try first)" if self.card else ""
             self.message.setText(f"⚠ {result.error}{extra}")
         elif result.move is not None:
+            if result.note:
+                self.message.setText(result.note)
             self._attempt_made(result.move)
         elif result.command == "quit":
             self.finish()
