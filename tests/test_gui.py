@@ -432,6 +432,20 @@ def test_practice_with_an_empty_deck(qapp):
     window.close()
 
 
+def test_practice_window_sets_new_cards_a_day(qapp):
+    from chesscoach.db import MistakeDB
+    from chesscoach.deck import Deck
+    from chesscoach.gui.practice_window import PracticeWindow
+
+    window = PracticeWindow(MistakeDB())
+    assert window.new_per_day.value() == 10
+    window.new_per_day.setValue(25)
+    assert Deck(MistakeDB()).new_per_day == 25
+    assert "next session" in window.message.text()
+    window.close()
+    assert PracticeWindow(MistakeDB()).new_per_day.value() == 25
+
+
 @requires_stockfish
 def test_leaving_a_card_untouched_skips_it(qapp, monkeypatch):
     from chesscoach.db import MistakeDB
