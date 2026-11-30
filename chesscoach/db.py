@@ -154,6 +154,17 @@ MIGRATIONS: list[str] = [
         value TEXT NOT NULL
     ) STRICT;
     """,
+    # 6: explanations written by a local LLM (see chesscoach.explain).
+    """
+    CREATE TABLE explanations (
+        mistake_id INTEGER NOT NULL REFERENCES mistakes(id) ON DELETE CASCADE,
+        model TEXT NOT NULL,               -- the Ollama model, e.g. 'qwen2.5:3b'
+        prompt_version INTEGER NOT NULL,   -- chesscoach.explain.PROMPT_VERSION
+        text TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+        PRIMARY KEY (mistake_id, model)
+    ) STRICT;
+    """,
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)

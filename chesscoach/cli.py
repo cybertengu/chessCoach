@@ -382,6 +382,39 @@ def _print_deck(s: DeckSummary) -> None:
         print("  No reviews yet.")
 
 
+def _cmd_explain(args: argparse.Namespace) -> int:
+    from . import explain
+
+    db = MistakeDB()
+    if args.model:
+        db.set_setting(explain.MODEL_SETTING, args.model)
+    if args.host:
+        db.set_setting(explain.HOST_SETTING, args.host)
+    client = explain.client_for(db)
+    if args.mistake_id is None:
+        print(f"Model: {client.model}\nOllama: {client.host}")
+        try:
+            ready = client.has_model()
+        except explain.ExplainError as exc:
+            print(f"Not ready: {exc}")
+            return 1
+        print("Ready." if ready else f"Not ready: download the model with: ollama pull {client.model}")
+        return 0 if ready else 1
+    if args.facts:
+        mistake = explain.load_mistake(db, args.mistake_id)
+        if mistake is None:
+            print(f"error: no stored mistake with id {args.mistake_id}", file=sys.stderr)
+            return 1
+        print(explain.facts(mistake))
+        return 0
+    try:
+        print(explain.Explainer(db, client).explain(args.mistake_id))
+    except explain.ExplainError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
 def _cmd_recent(args: argparse.Namespace) -> int:
     games = recent_games(args.username, count=args.count)
     if not games:
@@ -522,6 +555,28 @@ def build_parser() -> argparse.ArgumentParser:
         "saved for the app too",
     )
     deck.set_defaults(func=_cmd_deck)
+
+    explain_cmd = sub.add_parser(
+        "explain",
+        help="Explain a stored mistake in plain words with a local AI model (Ollama)",
+        description=(
+            "Ask a local language model, running in Ollama, to explain a stored mistake. "
+            "chessCoach gives it the engine's facts; the model only puts them into words. "
+            "The explanation names the best move. Without MISTAKE_ID, shows whether "
+            "Ollama and the model are ready."
+        ),
+    )
+    explain_cmd.add_argument("mistake_id", type=int, nargs="?", help="The mistake's id in the database")
+    explain_cmd.add_argument(
+        "--model", help="Set the Ollama model to use from now on (default qwen2.5:3b)"
+    )
+    explain_cmd.add_argument(
+        "--host", help="Set where Ollama runs (default $OLLAMA_HOST or http://localhost:11434)"
+    )
+    explain_cmd.add_argument(
+        "--facts", action="store_true", help="Only print the facts the model would get"
+    )
+    explain_cmd.set_defaults(func=_cmd_explain)
 
     recent = sub.add_parser("recent", help="List your recent Chess.com games")
     recent.add_argument("username", help="Chess.com username")
