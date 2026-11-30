@@ -110,8 +110,11 @@ def test_retry_mode_judges_attempts(qapp, monkeypatch):
 
 
 @requires_stockfish
-def test_show_correct_move_reveals_answer(qapp, monkeypatch):
+def test_show_correct_move_reveals_answer(qapp, monkeypatch, ollama):
+    from chesscoach.explain import HOST_SETTING
+
     window = MainWindow()
+    window.db.set_setting(HOST_SETTING, ollama)
     monkeypatch.setattr(window, "_ask_my_color", lambda headers: chess.WHITE)
     window.load_game(read_game((DATA / "hung_queen.pgn").read_text()), "test")
     wait_until(qapp, lambda: window.analysis is not None)
@@ -119,9 +122,15 @@ def test_show_correct_move_reveals_answer(qapp, monkeypatch):
     window.start_retry(5)
     best = window.judgements[4].move
     assert best.best_move_san not in window.retry_panel.feedback.text()
+    assert window.retry_panel.explain_button.isHidden()
 
     window.retry_panel.answer_button.click()
     assert 5 in window.revealed
+    assert not window.retry_panel.explain_button.isHidden()  # the answer is out: it may be explained
+    from chesscoach.gui.keymap import Command
+
+    window.run_key_command(Command("explain"))
+    wait_until(qapp, lambda: "Your knight was taken." in window.retry_panel.explanation.text())
     assert best.best_move_san in window.retry_panel.feedback.text()
     arrow = window.board.arrows[0]
     assert chess.Move(arrow.start, arrow.end).uci() == best.best_move_uci[:4]
@@ -129,6 +138,8 @@ def test_show_correct_move_reveals_answer(qapp, monkeypatch):
     assert best.best_move_san in window.mistakes.item(0).text()
     # The board stays playable so the revealed move can be tried.
     assert window.board.interactive_color == chess.WHITE
+    window.exit_retry()
+    assert window.retry_panel.explanation.isHidden()
     window.close()
 
 
@@ -513,3 +524,50 @@ def test_practice_moves_can_be_typed_on_the_command_line(qapp, monkeypatch):
     window._run_command_line()
     assert window.finished and "1 pass" in window.header.text()
     window.close()
+
+
+def test_explain_is_offered_only_once_the_answer_is_out(qapp):
+    from test_explain import _store_mistake
+
+    from chesscoach.db import MistakeDB
+    from chesscoach.gui.practice_window import PracticeWindow
+
+    db = MistakeDB()
+    _store_mistake(db)
+    # No Ollama: no button, even after revealing.
+    window = PracticeWindow(db)
+    window.show()
+    window.start()
+    window.reveal()
+    assert not window.retry_panel.explain_button.isVisible()
+    window.close()
+
+
+def test_explain_button_writes_and_keeps_an_explanation(qapp, ollama):
+    from conftest import FakeOllama
+    from test_explain import _store_mistake
+
+    from chesscoach.db import MistakeDB
+    from chesscoach.explain import HOST_SETTING
+    from chesscoach.gui.practice_window import PracticeWindow
+
+    db = MistakeDB()
+    _store_mistake(db)
+    db.set_setting(HOST_SETTING, ollama)
+    window = PracticeWindow(db)
+    window.show()
+    window.start()
+    panel = window.retry_panel
+    assert not panel.explain_button.isVisible()  # unsolved: it would name the best move
+    window.run_key_command("explain")
+    assert FakeOllama.requests == [] and not panel.explanation.isVisible()
+
+    window.reveal()
+    assert panel.explain_button.isVisible()
+    window.run_key_command("explain")
+    wait_until(qapp, lambda: "Your knight was taken." in panel.explanation.text())
+    assert not panel.explain_button.isVisible()
+    window.undo()  # going back to the position keeps the explanation
+    assert panel.explanation.isVisible()
+    window.close()
+    assert len(FakeOllama.requests) == 1

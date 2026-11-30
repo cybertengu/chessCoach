@@ -203,6 +203,25 @@ tag comes up:
 .venv/bin/chesscoach-cli tag --no-engine  # no Stockfish; may miss some tags
 ```
 
+### Explanations from a local AI model (optional)
+
+Once a puzzle is solved or its answer shown, **Explain** (e) asks a small
+language model running on your own computer to explain the mistake in a few
+sentences. The model never judges a move: chessCoach hands it the engine's
+facts with every move spelled out in words (your move, the opponent's best
+reply, the better move, the material each line wins or loses, the tags), and
+the model only puts them into sentences. Nothing leaves your machine, and
+each explanation is saved, so the second time is instant. The button only
+appears while Ollama is running with the model downloaded.
+
+```bash
+sudo dnf install ollama && sudo systemctl enable --now ollama
+ollama pull qwen2.5:3b                     # about 2 GB; fine on a CPU-only laptop
+.venv/bin/chesscoach-cli explain           # is it ready?
+.venv/bin/chesscoach-cli explain --model gemma3:4b   # use another model from now on
+.venv/bin/chesscoach-cli explain 42 --facts          # what the model is told about mistake 42
+```
+
 ### Keyboard (vim-style)
 
 Everything can be done from the keyboard. Press `?` in the app for the full list.
@@ -217,7 +236,7 @@ Everything can be done from the keyboard. Press `?` in the app for the full list
 | `t` / `Enter` | try a better move here | `s` | show the correct move |
 | `c` | cycle the mistake filter | `q` / `Esc` | done |
 | `f` | flip the board | `n` / `N` | next / previous mistake |
-| `Esc` | cancel analysis | | |
+| `Esc` | cancel analysis | `e` | explain (local AI, once solved or shown) |
 
 `:` opens a command line at the bottom: `:e` open a file, `:paste`, `:cc` Chess.com,
 `:q` quit, `:help`. Arrow keys, Home/End and the Ctrl shortcuts also work.

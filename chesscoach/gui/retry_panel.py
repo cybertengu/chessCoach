@@ -12,6 +12,7 @@ class RetryPanel(QWidget):
     undo_requested = Signal()
     next_requested = Signal()
     exit_requested = Signal()
+    explain_requested = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -51,6 +52,22 @@ class RetryPanel(QWidget):
             row.addWidget(button)
         layout.addLayout(row)
 
+        # Shown once the puzzle is solved or revealed (see gui.explaining).
+        self.explain_button = QPushButton("Explain  (e)")
+        self.explain_button.setToolTip(
+            "A local AI model (Ollama) explains the mistake in plain words, from the engine's facts"
+        )
+        self.explain_button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.explain_button.clicked.connect(self.explain_requested.emit)
+        self.explain_button.hide()
+        layout.addWidget(self.explain_button, 0, Qt.AlignmentFlag.AlignLeft)
+        self.explanation = QLabel()
+        self.explanation.setWordWrap(True)
+        self.explanation.setTextFormat(Qt.TextFormat.RichText)
+        self.explanation.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.explanation.hide()
+        layout.addWidget(self.explanation)
+
     def set_undo_enabled(self, enabled: bool) -> None:
         self.undo_button.setEnabled(enabled)
 
@@ -59,3 +76,7 @@ class RetryPanel(QWidget):
 
     def set_feedback(self, html: str) -> None:
         self.feedback.setText(html)
+
+    def set_explanation(self, html: str | None) -> None:
+        self.explanation.setText(html or "")
+        self.explanation.setVisible(bool(html))

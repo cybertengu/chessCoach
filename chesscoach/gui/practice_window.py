@@ -40,6 +40,7 @@ from ..retry import AttemptResult, evaluate_attempt
 from . import style
 from .board import Arrow
 from .dialogs import HelpDialog
+from .explaining import ExplainRunner
 from .interactive import InteractiveBoard
 from .keymap import KeyParser, Mode, parse_command_line
 from .keys import CommandLine, key_token
@@ -111,6 +112,7 @@ class PracticeWindow(QDialog):
         self.retry_panel.undo_requested.connect(self.undo)
         self.retry_panel.next_requested.connect(self.next_card)
         self.retry_panel.exit_requested.connect(self.finish)
+        self.explainer = ExplainRunner(self.db, self.retry_panel, self)
 
         self.info = QLabel()
         self.info.setTextFormat(Qt.TextFormat.RichText)
@@ -244,6 +246,7 @@ class PracticeWindow(QDialog):
         self.card, self.replay = card, replay
         self.review = Review()
         self.solved_now = self.revealed_now = False
+        self.explainer.reset()
         self.previous_move = self._previous_move(card)
         self.board.set_flipped(card.color == chess.BLACK)
         self._set_up_board()
@@ -315,6 +318,7 @@ class PracticeWindow(QDialog):
     def _show_summary(self) -> None:
         self.finished = True
         self.card = None
+        self.explainer.reset()
         self.board.set_interactive(None)
         self.board.set_marks([])
         self.board.set_hint(None)
@@ -399,6 +403,7 @@ class PracticeWindow(QDialog):
 
         if result.solved:
             self.solved_now = True
+            self.explainer.offer(card.mistake_id)
             text = f"<span style='color:{GREEN}'><b>✓ {result.feedback()}</b></span>"
             text += self._missed_text()
             if result.judgement is not Judgement.BEST and not self.revealed_now:
@@ -458,6 +463,7 @@ class PracticeWindow(QDialog):
         self._attempt_token += 1
         self._set_up_board()
         self.retry_panel.set_feedback(self._answer_text() + "<br>Play it on the board to check it.")
+        self.explainer.offer(card.mistake_id)
         self._update_info()
 
     def _answer_arrows(self) -> list[Arrow]:
@@ -540,6 +546,8 @@ class PracticeWindow(QDialog):
             self.hint()
         elif name == "solution":
             self.reveal()
+        elif name == "explain":
+            self.explainer.explain()
         elif name == "next_mistake":
             self.next_card()
         elif name == "done":

@@ -1,7 +1,3 @@
-import json
-import threading
-from http.server import BaseHTTPRequestHandler, HTTPServer
-
 import chess
 import pytest
 
@@ -19,6 +15,7 @@ from chesscoach.explain import (
     facts,
     load_mistake,
 )
+from conftest import FakeOllama
 
 # 1. e4 e5 2. Nf3 Nc6, and White plays 3. Ng5?? into the queen; 3. Bb5 was better.
 FEN = "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3"
@@ -42,42 +39,6 @@ def _store_mistake(db: MistakeDB) -> int:
         ).lastrowid
         conn.execute("INSERT INTO mistake_tags VALUES (?, 'hung_piece')", (mistake,))
     return mistake
-
-
-class FakeOllama(BaseHTTPRequestHandler):
-    """Answers like Ollama; remembers what it was asked."""
-
-    models = [DEFAULT_MODEL]
-    requests: list[dict] = []
-
-    def _reply(self, body: dict) -> None:
-        data = json.dumps(body).encode()
-        self.send_response(200)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(data)))
-        self.end_headers()
-        self.wfile.write(data)
-
-    def do_GET(self):  # noqa: N802
-        self._reply({"models": [{"name": n} for n in self.models]})
-
-    def do_POST(self):  # noqa: N802
-        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        FakeOllama.requests.append(body)
-        self._reply({"message": {"role": "assistant", "content": " Your knight was taken. "}})
-
-    def log_message(self, *args):
-        pass
-
-
-@pytest.fixture
-def ollama():
-    FakeOllama.models = [DEFAULT_MODEL]
-    FakeOllama.requests = []
-    server = HTTPServer(("127.0.0.1", 0), FakeOllama)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    yield f"http://127.0.0.1:{server.server_port}"
-    server.shutdown()
 
 
 def test_moves_are_spelled_out_from_your_side():
