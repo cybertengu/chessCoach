@@ -130,3 +130,14 @@ def test_enter_only_starts_puzzles():
     assert feed_all(p, ["Enter"]) == [Command("retry")]
     assert feed_all(p, ["Enter"], Mode.PUZZLE) == []
     assert not p.handles("Enter", Mode.PUZZLE)
+
+
+def test_try_mode_keys():
+    p = KeyParser()
+    assert feed_all(p, ["P"], Mode.PUZZLE) == [Command("try_moves")]
+    got = feed_all(p, ["Left", "u", "Right", "Home", "End", "l", "Space", "q", "Esc"], Mode.TRY)
+    assert [c.name for c in got] == [
+        "try_back", "try_back", "try_forward", "try_start", "try_end",
+        "cursor_right", "pick", "try_exit", "try_exit",
+    ]
+    assert not p.handles("n", Mode.TRY)  # no jumping to another puzzle from here
