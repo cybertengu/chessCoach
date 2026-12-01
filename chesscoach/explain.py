@@ -33,21 +33,55 @@ DEFAULT_HOST = "http://localhost:11434"
 MODEL_SETTING = "explain.model"
 HOST_SETTING = "explain.host"
 # Bump when the facts or the instructions change, so saved explanations are redone.
-PROMPT_VERSION = 1
+PROMPT_VERSION = 2
 # How many moves of a line the facts spell out (more is just noise).
 LINE_PLIES = 4
 # A CPU-only laptop needs a while to load the model the first time.
 TIMEOUT_SECONDS = 180
 
 INSTRUCTIONS = """\
-You are a friendly chess coach. A club player (about 1000 rating) made a \
-mistake in one of their games. Explain it to them in 3 or 4 short sentences, \
+You are a friendly chess coach talking to a club player (about 1000 rating) \
+about a mistake from one of their games. Write 2 or 3 short sentences, \
 speaking to them as "you".
 
-Say what went wrong with the move they played, then what the better move \
-does instead. Use ONLY the facts you are given: do not mention any move, \
-square, piece, threat or evaluation that is not in the facts, and do not \
-judge any move yourself. No headings, no lists, no move numbers."""
+Rules:
+- Use ONLY the facts given. The reason a move is good or bad must come from \
+the facts: checkmate, material won or lost, or the winning chances. The \
+line starting with "So" says what mattered; build on it.
+- When both moves leave material the same, say the engine judged the \
+position worse, with the winning chances.
+- Never mention threats, plans, initiative, squares, piece activity, or any \
+move that is not in the facts. If the facts give no concrete reason, just say \
+what the facts say.
+- Keep straight whose move is whose: "your" pieces versus "the opponent's".
+- Plain sentences: no headings, no lists, no move numbers.
+
+Example facts:
+You played Ng5 (your knight from f3 to g5). It was a blunder: before it, \
+your winning chances were about 54%; after it, about 22%.
+The opponent's best answer is Qxg5 (the opponent's queen from d8 to g5, \
+capturing your knight).
+After your move and the opponent's best answers, you lose 3 points of material.
+The better move was Bb5 (your bishop from f1 to b5).
+After the better move and the best answers, material stays even.
+So your move gave away 3 points of material; the better move keeps it safe.
+Example answer:
+Ng5 put your knight where the opponent's queen could take it with Qxg5, so \
+you lose 3 points of material. Bb5 instead keeps the material even.
+
+Example facts:
+You played a3 (your pawn from a2 to a3). It was a mistake: before it, your \
+winning chances were about 70%; after it, about 52%.
+The opponent's best answer is Nc6 (the opponent's knight from b8 to c6).
+After your move and the opponent's best answers, material stays even.
+The better move was Bxf7+ (your bishop from c4 to f7, capturing the \
+opponent's pawn, check).
+After the better move and the best answers, you win 1 point of material.
+So your move did not lose material; the mistake was missing the chance to \
+win 1 point of material.
+Example answer:
+a3 doesn't lose anything, but it lets a chance slip: Bxf7+ would have \
+captured a pawn with check and won you 1 point of material."""
 
 PIECE_NAMES = {
     chess.PAWN: "pawn", chess.KNIGHT: "knight", chess.BISHOP: "bishop",
@@ -153,47 +187,87 @@ def _was_capture(board: chess.Board) -> bool:
         board.push(last)
 
 
-def _material_change(before: int, board: chess.Board, you: chess.Color) -> str:
-    change = material(board, you) - before
+def _points(n: int) -> str:
+    return f"{abs(n)} point{'s' if abs(n) != 1 else ''} of material"
+
+
+def _net(change: int) -> str:
     if change == 0:
-        return "material stays even with what it was before your move"
-    points = "point" if abs(change) == 1 else "points"
-    return f"you {'win' if change > 0 else 'lose'} {abs(change)} {points} of material"
+        return "material stays even"
+    return f"you {'win' if change > 0 else 'lose'} {_points(change)}"
+
+
+def _mate_for_you(evaluation: Evaluation, you: chess.Color) -> int | None:
+    """Moves to mate from your side: positive, you mate; negative, you get mated."""
+    if evaluation.mate is None or evaluation.mate == 0:
+        return None
+    return evaluation.mate if you == chess.WHITE else -evaluation.mate
 
 
 def _chances(evaluation: Evaluation, you: chess.Color) -> str:
-    if evaluation.mate is not None:
-        mate = evaluation.mate if you == chess.WHITE else -evaluation.mate
-        if mate > 0:
-            return f"you can force checkmate in {mate}"
-        return f"the opponent can force checkmate in {-mate}" if mate < 0 else "checkmate"
-    return f"your winning chances are about {win_percent(evaluation.pov(you)):.0f}%"
+    mate = _mate_for_you(evaluation, you)
+    if mate is None:
+        return f"about {win_percent(evaluation.pov(you)):.0f}%"
+    if mate > 0:
+        return f"100% (you could force checkmate in {mate})"
+    return f"0% (the opponent can force checkmate in {-mate})"
+
+
+def _so(mistake: Mistake, bad: int, good: int) -> str:
+    """The one sentence that says what mattered, so the model doesn't guess."""
+    m = mistake.move
+    after = _mate_for_you(m.eval_after, m.mover)
+    before = _mate_for_you(m.eval_before, m.mover)
+    if after is not None and after < 0:
+        return f"So your move allowed the opponent a forced checkmate in {-after}."
+    if before is not None and before > 0:
+        return f"So the mistake was missing a forced checkmate in {before} with the better move."
+    if bad < 0 and good >= 0:
+        rest = f", while the better move would have won {_points(good)}" if good > 0 else (
+            "; the better move keeps it safe"
+        )
+        return f"So your move gave away {_points(bad)}{rest}."
+    if 0 <= bad < good:
+        return (
+            "So your move did not lose material; the mistake was missing the chance to "
+            f"win {_points(good - bad)}."
+        )
+    if bad < good:
+        return f"So the better move comes out {_points(good - bad)} ahead of your move."
+    return (
+        "So material is not the difference: the engine judged the position after your move "
+        "clearly worse."
+    )
 
 
 def facts(mistake: Mistake) -> str:
-    """What the model is told: every fact the explanation may use, nothing more."""
+    """What the model is told: every fact the explanation may use, nothing more.
+
+    Only the first move of each line is spelled out; a small model mixes up
+    longer lines. What the lines lead to is given as the material each side
+    ends up with, and a closing "So ..." sentence says what mattered.
+    """
     m = mistake.move
     you = m.mover
     start = chess.Board(m.fen_before)
     before = material(start, you)
+    article = "an" if mistake.judgement[0] in "aeiou" else "a"
     lines = [
-        f"You were playing {'White' if you == chess.WHITE else 'Black'}.",
-        f"Before your move, {_chances(m.eval_before, you)} with the best play.",
+        f"You played {m.san} ({describe_move(start, start.parse_san(m.san), you)}). "
+        f"It was {article} {mistake.judgement}: before it, your winning chances were "
+        f"{_chances(m.eval_before, you)}; after it, {_chances(m.eval_after, you)}."
     ]
 
     board = start.copy()
-    played = board.parse_san(m.san)
-    lines.append(
-        f"You played {m.san} ({describe_move(board, played, you)}). This was a {mistake.judgement}: "
-        f"after it, {_chances(m.eval_after, you)}."
-    )
-    board.push(played)
+    board.push_san(m.san)
     if mistake.reply_line_san:
         steps = _describe_line(board, mistake.reply_line_san, you)
         if steps:
-            lines.append("The opponent's best answer: " + "; then ".join(steps) + ".")
-            lines.append(f"After your move and that line, {_material_change(before, board, you)}.")
+            lines.append(f"The opponent's best answer is {steps[0]}.")
+    bad = material(board, you) - before
+    lines.append(f"After your move and the opponent's best answers, {_net(bad)}.")
 
+    good = bad
     if m.best_move_san:
         board = start.copy()
         best_line = list(m.best_line_san)
@@ -201,14 +275,14 @@ def facts(mistake: Mistake) -> str:
             best_line = [m.best_move_san]
         steps = _describe_line(board, best_line, you)
         if steps:
+            good = material(board, you) - before
             lines.append(f"The better move was {steps[0]}.")
-            if len(steps) > 1:
-                lines.append("A likely continuation after it: " + "; then ".join(steps[1:]) + ".")
-            lines.append(f"After the better move and that line, {_material_change(before, board, you)}.")
+            lines.append(f"After the better move and the best answers, {_net(good)}.")
 
+    lines.append(_so(mistake, bad, good))
     patterns = [t.label for t in mistake.tags]
     if patterns:
-        lines.append("Patterns found: " + ", ".join(patterns) + ".")
+        lines.append("Patterns: " + ", ".join(patterns) + ".")
     return "\n".join(lines)
 
 
@@ -259,7 +333,7 @@ class Ollama:
             "model": self.model,
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
             "stream": False,
-            "options": {"temperature": 0.2, "num_predict": 250},
+            "options": {"temperature": 0, "num_predict": 200},
             "keep_alive": "15m",
         }
         try:

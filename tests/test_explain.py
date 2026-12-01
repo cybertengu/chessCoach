@@ -6,6 +6,7 @@ import chess
 import pytest
 
 from chesscoach import cli
+from chesscoach.analysis import Evaluation
 from chesscoach.db import MistakeDB
 from chesscoach.explain import (
     DEFAULT_MODEL,
@@ -97,19 +98,50 @@ def test_moves_are_spelled_out_from_your_side():
     )
 
 
-def test_facts_cover_both_lines_and_the_material():
+def test_facts_cover_both_moves_and_what_mattered():
     text = facts(load_mistake(MistakeDB(), _store_mistake(MistakeDB())))
     for expected in (
-        "You were playing White.",
-        "You played Ng5 (your knight from f3 to g5). This was a blunder",
-        "Qxg5 (the opponent's queen from d8 to g5, capturing your knight)",
-        "After your move and that line, you lose 3 points of material.",
+        "You played Ng5 (your knight from f3 to g5). It was a blunder: before it, your "
+        "winning chances were about 54%; after it, about 25%.",
+        "The opponent's best answer is Qxg5 (the opponent's queen from d8 to g5, capturing your knight).",
+        "After your move and the opponent's best answers, you lose 3 points of material.",
         "The better move was Bb5 (your bishop from f1 to b5).",
-        "A likely continuation after it: a6",
-        "material stays even",
-        "Patterns found: Hung a piece.",
+        "After the better move and the best answers, material stays even.",
+        "So your move gave away 3 points of material; the better move keeps it safe.",
+        "Patterns: Hung a piece.",
     ):
         assert expected in text, expected
+    assert "d4" not in text  # only the first move of a line is spelled out
+
+
+@pytest.mark.parametrize(
+    "before, after, bad, good, expected",
+    [
+        (Evaluation(300), Evaluation(-30000, -2), 0, 0, "allowed the opponent a forced checkmate in 2"),
+        (Evaluation(30000, 3), Evaluation(400), 0, 5, "missing a forced checkmate in 3"),
+        (Evaluation(300), Evaluation(0), 0, 1, "did not lose material; the mistake was missing the chance to win 1 point"),
+        (Evaluation(300), Evaluation(0), -3, 2, "gave away 3 points of material, while the better move would have won 2"),
+        (Evaluation(-100), Evaluation(-500), -2, -1, "the better move comes out 1 point of material ahead"),
+        (Evaluation(300), Evaluation(0), 0, 0, "material is not the difference"),
+    ],
+)
+def test_the_so_sentence_says_what_mattered(before, after, bad, good, expected):
+    from dataclasses import replace
+
+    from chesscoach.explain import _so
+
+    mistake = load_mistake(MistakeDB(), _store_mistake(MistakeDB()))
+    mistake = replace(mistake, move=replace(mistake.move, eval_before=before, eval_after=after))
+    assert expected in _so(mistake, bad, good)
+
+
+def test_mates_are_named_in_the_chances():
+    from dataclasses import replace
+
+    mistake = load_mistake(MistakeDB(), _store_mistake(MistakeDB()))
+    move = replace(mistake.move, eval_after=Evaluation(-30000, -1))
+    text = facts(replace(mistake, move=move))
+    assert "after it, 0% (the opponent can force checkmate in 1)" in text
 
 
 def test_explanations_are_asked_for_once_and_saved(ollama):
@@ -156,7 +188,7 @@ def test_cli_explain(ollama, capsys):
     assert cli.main(["explain", "--host", ollama]) == 0
     assert "Ready." in capsys.readouterr().out
     assert cli.main(["explain", str(mistake), "--facts"]) == 0
-    assert "Patterns found" in capsys.readouterr().out
+    assert "Patterns: " in capsys.readouterr().out
     assert FakeOllama.requests == []
     assert cli.main(["explain", str(mistake)]) == 0
     assert capsys.readouterr().out.strip() == "Your knight was taken."
