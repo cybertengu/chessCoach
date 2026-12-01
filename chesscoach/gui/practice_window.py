@@ -41,6 +41,7 @@ from . import style
 from .board import Arrow
 from .dialogs import HelpDialog
 from .explaining import ExplainRunner
+from .try_moves import TryMoves
 from .interactive import InteractiveBoard
 from .keymap import KeyParser, Mode, parse_command_line
 from .keys import CommandLine, key_token
@@ -113,6 +114,11 @@ class PracticeWindow(QDialog):
         self.retry_panel.next_requested.connect(self.next_card)
         self.retry_panel.exit_requested.connect(self.finish)
         self.explainer = ExplainRunner(self.db, self.retry_panel, self)
+        self.trying = TryMoves(self.board, self.retry_panel)
+        self.retry_panel.try_requested.connect(self.start_trying)
+        self.retry_panel.try_back_requested.connect(self.trying.back)
+        self.retry_panel.try_forward_requested.connect(self.trying.forward)
+        self.retry_panel.try_exit_requested.connect(self.stop_trying)
 
         self.info = QLabel()
         self.info.setTextFormat(Qt.TextFormat.RichText)
@@ -217,6 +223,7 @@ class PracticeWindow(QDialog):
         """Grade the card you're leaving and put it back in the schedule."""
         card, self.card = self.card, None
         self._attempt_token += 1  # an attempt still being judged no longer counts
+        self.trying.cancel()
         if card is None or self.replay:
             return
         grade = self.review.grade_on_leave()
@@ -247,6 +254,7 @@ class PracticeWindow(QDialog):
         self.review = Review()
         self.solved_now = self.revealed_now = False
         self.explainer.reset()
+        self.trying.cancel()
         self.previous_move = self._previous_move(card)
         self.board.set_flipped(card.color == chess.BLACK)
         self._set_up_board()
@@ -319,6 +327,7 @@ class PracticeWindow(QDialog):
         self.finished = True
         self.card = None
         self.explainer.reset()
+        self.trying.cancel()
         self.board.set_interactive(None)
         self.board.set_marks([])
         self.board.set_hint(None)
@@ -362,7 +371,35 @@ class PracticeWindow(QDialog):
 
     # --- one puzzle ---------------------------------------------------------
 
+    def start_trying(self) -> None:
+        """P: try out moves from the card's position; q puts the puzzle back."""
+        card = self.card
+        if card is None or self.trying.active:
+            return
+        if self._attempt_thread is not None and self._attempt_thread.isRunning():
+            self.message.setText("One moment: your move is still being checked.")
+            return
+        answer_out = self.solved_now or self.revealed_now
+        self.trying.enter(
+            chess.Board(card.mistake.fen_before),
+            card.mistake.best_line_san if answer_out else None,
+        )
+        self.keys.reset()
+        self.board.setFocus()
+
+    def stop_trying(self) -> None:
+        self.trying.leave()
+        self.keys.reset()
+        self.board.setFocus()
+
+    @property
+    def mode(self) -> Mode:
+        return Mode.TRY if self.trying.active else Mode.PUZZLE
+
     def _attempt_made(self, move: chess.Move) -> None:
+        if self.trying.active:
+            self.trying.play(move)
+            return
         card = self.card
         if card is None:
             return
@@ -522,10 +559,10 @@ class PracticeWindow(QDialog):
         ):
             return False
         token = key_token(event)
-        if token is None or not self.keys.handles(token, Mode.PUZZLE):
+        if token is None or not self.keys.handles(token, self.mode):
             self.keys.reset()
             return False
-        command = self.keys.feed(token, Mode.PUZZLE)
+        command = self.keys.feed(token, self.mode)
         if command is not None:
             self.run_key_command(command.name, command.n)
         return True
@@ -558,6 +595,18 @@ class PracticeWindow(QDialog):
             HelpDialog(self).exec()
         elif name == "cmdline":
             self.open_command_line()
+        elif name == "try_moves":
+            self.start_trying()
+        elif name == "try_back":
+            self.trying.back(n)
+        elif name == "try_forward":
+            self.trying.forward(n)
+        elif name == "try_start":
+            self.trying.to_start()
+        elif name == "try_end":
+            self.trying.to_end()
+        elif name == "try_exit":
+            self.stop_trying()
 
     # --- the ':' command line -----------------------------------------------
 

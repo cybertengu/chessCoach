@@ -160,6 +160,12 @@ hidden: the best move appears nowhere until you ask for it.
 - **Hint** highlights the piece to move.
 - **Show correct move** reveals the engine's move (green arrow) and line, and
   marks the mistake 👁 in the list.
+- **Try moves** (P) turns the board into a scratch board from the puzzle
+  position: move pieces for both sides to test an idea, step back and forth
+  with ← →. Nothing counts as an attempt. Once the puzzle is solved or revealed,
+  the engine line is loaded too (in italics), so you can step through it and
+  branch off it with your own moves. **q** (or Esc) puts the puzzle back
+  exactly as you left it. It works in the Practice window too.
 
 You can also reach a puzzle by stepping to one of your bad moves and pressing **T**.
 
@@ -236,6 +242,7 @@ Everything can be done from the keyboard. Press `?` in the app for the full list
 | `t` / `Enter` | try a better move here | `s` | show the correct move |
 | `c` | cycle the mistake filter | `q` / `Esc` | done |
 | `f` | flip the board | `n` / `N` | next / previous mistake |
+| | | `P` | try moves (← → step, `u` back, `q` returns) |
 | `Esc` | cancel analysis | `e` | explain (local AI, once solved or shown) |
 
 `:` opens a command line at the bottom: `:e` open a file, `:paste`, `:cc` Chess.com,
