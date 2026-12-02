@@ -49,6 +49,7 @@ from .interactive import InteractiveBoard
 from .keymap import Command, KeyParser, Mode, parse_command_line
 from .keys import CommandLine, key_token
 from .explaining import ExplainRunner
+from .try_moves import TryMoves
 from .practice_window import PracticeWindow
 from .report_dialog import ReportDialog
 from .retry_panel import RetryPanel
@@ -214,6 +215,11 @@ class MainWindow(QMainWindow):
         self.retry_panel.exit_requested.connect(self.exit_retry)
         self.retry_panel.hide()
         self.explainer = ExplainRunner(self.db, self.retry_panel, self)
+        self.trying = TryMoves(self.board, self.retry_panel)
+        self.retry_panel.try_requested.connect(self.start_trying)
+        self.retry_panel.try_back_requested.connect(self.trying.back)
+        self.retry_panel.try_forward_requested.connect(self.trying.forward)
+        self.retry_panel.try_exit_requested.connect(self.stop_trying)
 
         self.move_table = QTableWidget(0, 2)
         self.move_table.setHorizontalHeaderLabels(["White", "Black"])
@@ -689,6 +695,7 @@ class MainWindow(QMainWindow):
         if not self._is_my_error(j):
             return
         self._attempt_token += 1  # ignore results from any earlier attempt
+        self.trying.cancel()
         mistake_id = self.mistake_ids.get(ply)
         if mistake_id is None or mistake_id != self.explainer.mistake_id:
             self.explainer.reset()  # another puzzle (undo keeps the explanation)
@@ -742,6 +749,7 @@ class MainWindow(QMainWindow):
         ply = self.retry_ply
         self.retry_ply = None
         self._attempt_token += 1
+        self.trying.cancel()
         self.explainer.reset()
         self.board.set_interactive(None)
         self.board.set_marks([])
@@ -752,7 +760,33 @@ class MainWindow(QMainWindow):
         if navigate:
             self.go_to(ply)
 
+    def start_trying(self) -> None:
+        """P: try out moves from the puzzle position; q puts the puzzle back."""
+        ply = self.retry_ply
+        if ply is None or self.trying.active:
+            return
+        if self._attempt_thread is not None and self._attempt_thread.isRunning():
+            self.statusBar().showMessage("One moment: your move is still being checked.", 3000)
+            return
+        j = self._judgement_at(ply)
+        if j is None:
+            return
+        answer_out = ply in self.solved or ply in self.revealed
+        self.trying.enter(self.boards[ply - 1], j.move.best_line_san if answer_out else None)
+        self.keys.reset()
+        self._update_mode_label()
+        self.board.setFocus()
+
+    def stop_trying(self) -> None:
+        self.trying.leave()
+        self.keys.reset()
+        self._update_mode_label()
+        self.board.setFocus()
+
     def _attempt_made(self, move: chess.Move) -> None:
+        if self.trying.active:
+            self.trying.play(move)
+            return
         j = self._judgement_at(self.retry_ply)
         if j is None:
             return
@@ -907,10 +941,12 @@ class MainWindow(QMainWindow):
 
     @property
     def mode(self) -> Mode:
+        if self.trying.active:
+            return Mode.TRY
         return Mode.PUZZLE if self.retry_ply is not None else Mode.NORMAL
 
     def _update_mode_label(self) -> None:
-        name = "-- PUZZLE --" if self.mode is Mode.PUZZLE else "-- NORMAL --"
+        name = f"-- {self.mode.value.upper()} --"
         self.mode_label.setText(f"<b>{name}</b>  {self.keys.pending}")
 
     def eventFilter(self, obj, event) -> bool:  # noqa: N802
@@ -995,6 +1031,18 @@ class MainWindow(QMainWindow):
             self.explainer.explain()
         elif name == "done":
             self.exit_retry()
+        elif name == "try_moves":
+            self.start_trying()
+        elif name == "try_back":
+            self.trying.back(n)
+        elif name == "try_forward":
+            self.trying.forward(n)
+        elif name == "try_start":
+            self.trying.to_start()
+        elif name == "try_end":
+            self.trying.to_end()
+        elif name == "try_exit":
+            self.stop_trying()
 
     def open_command_line(self) -> None:
         self.statusBar().clearMessage()  # a temporary message would hide the line

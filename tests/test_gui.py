@@ -571,3 +571,90 @@ def test_explain_button_writes_and_keeps_an_explanation(qapp, ollama):
     assert panel.explanation.isVisible()
     window.close()
     assert len(FakeOllama.requests) == 1
+
+
+def test_try_moves_explores_without_counting_and_restores_the_puzzle(qapp):
+    from test_explain import FEN, _store_mistake
+
+    from chesscoach.db import MistakeDB
+    from chesscoach.gui.keymap import Mode
+    from chesscoach.gui.practice_window import PracticeWindow
+
+    db = MistakeDB()
+    _store_mistake(db)
+    window = PracticeWindow(db)
+    window.show()
+    window.start()
+    panel, board = window.retry_panel, window.board
+    feedback = panel.feedback.text()
+    marks = list(board.marks)
+
+    window.run_key_command("try_moves")
+    assert window.mode is Mode.TRY and not panel.try_box.isHidden() and panel.puzzle_box.isHidden()
+    assert "once you solve the puzzle or reveal it" in panel.try_text.text()
+    assert "Bb5" not in panel.try_text.text()  # no spoilers before the answer is out
+    assert board.marks == [] and board.interactive_color == chess.WHITE
+    # Both sides move; nothing is judged.
+    window.board.move_made.emit(chess.Move.from_uci("f3g5"))
+    assert board.interactive_color == chess.BLACK
+    window.board.move_made.emit(chess.Move.from_uci("d8g5"))
+    import re
+
+    def plain() -> str:
+        return re.sub(r"<[^>]+>", "", panel.try_text.text())
+
+    assert "start · 3. Ng5 Qxg5" in plain()
+    window.run_key_command("try_back")
+    assert board.board.fen().startswith("r1bqkbnr/pppp1ppp/2n5/4p1N1")
+    window.run_key_command("try_exit")
+
+    assert window.mode is Mode.PUZZLE and panel.try_box.isHidden() and not panel.puzzle_box.isHidden()
+    assert board.board.fen() == FEN and board.marks == marks
+    assert board.interactive_color == chess.WHITE and panel.feedback.text() == feedback
+    with db.connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM retries").fetchone()[0] == 0
+
+    # Once the answer is out, the engine line can be stepped through and branched off.
+    window.reveal()
+    arrows = list(board.arrows)
+    window.run_key_command("try_moves")
+    assert "<i>3. Bb5</i>" in panel.try_text.text()
+    assert board.board.fen() == FEN  # still starts at the puzzle position
+    window.run_key_command("try_end")
+    assert board.board.fullmove_number == 5  # Bb5 a6 Ba4 Nf6 played
+    window.run_key_command("try_start")
+    window.run_key_command("try_forward")
+    window.board.move_made.emit(chess.Move.from_uci("d7d6"))  # instead of a6
+    assert "3. Bb5 d6" in plain() and "<i>3. Bb5</i>" in panel.try_text.text()
+    assert "<i>d6" not in panel.try_text.text()  # your own move isn't the engine's
+    window.run_key_command("try_exit")
+    assert board.board.fen() == FEN and board.arrows == arrows  # the green answer arrow is back
+    window.close()
+    with db.connect() as conn:
+        assert [r[0] for r in conn.execute("SELECT kind FROM retries")] == ["reveal"]
+
+
+@requires_stockfish
+def test_try_moves_in_the_main_window_keeps_a_wrong_attempt_on_screen(qapp, monkeypatch):
+    from chesscoach.gui.keymap import Command, Mode
+
+    window = MainWindow()
+    monkeypatch.setattr(window, "_ask_my_color", lambda headers: chess.WHITE)
+    window.load_game(read_game((DATA / "hung_queen.pgn").read_text()), "test")
+    wait_until(qapp, lambda: window.analysis is not None)
+    window.start_retry(5)
+    window.board.move_made.emit(chess.Move.from_uci("h5e5"))  # the blunder again
+    wait_until(qapp, lambda: "✗" in window.retry_panel.feedback.text())
+    wait_until(qapp, lambda: not window._attempt_thread.isRunning())
+    shown = (window.board.board.fen(), list(window.board.arrows), window.retry_panel.feedback.text())
+
+    window.run_key_command(Command("try_moves"))
+    assert window.mode is Mode.TRY and "TRY" in window.mode_label.text()
+    assert window.board.board.fen() == window.boards[4].fen()  # the puzzle position, not the attempt
+    window.board.move_made.emit(chess.Move.from_uci("f1c4"))
+    assert window.retry_panel.feedback.text() == shown[2]  # not judged
+    window.run_key_command(Command("try_exit"))
+    assert window.mode is Mode.PUZZLE
+    assert (window.board.board.fen(), window.board.arrows, window.retry_panel.feedback.text()) == shown
+    assert window.board.interactive_color is None  # still showing the attempt; u to undo
+    window.close()
