@@ -91,11 +91,13 @@ click **Retry** next to an example to open that game straight into the puzzle.
 
 ```bash
 .venv/bin/chesscoach-cli deck            # puzzles due today, cards per box, what's coming up
+.venv/bin/chesscoach-cli deck --new-per-day 5   # change how many new cards a day
 ```
 
 Your mistakes and blunders come back as puzzles on a schedule (Leitner boxes:
-1, 3, 7, 14, 30, 60 and 120 days). Ten new cards join the deck each day,
-blunders first; inaccuracies and positions you were already losing are left
+1, 3, 7, 14, 30, 60 and 120 days). Ten new cards join the deck each day
+(change it with `--new-per-day` or **New cards a day** in the Practice
+window; cards already due still come back), blunders first; inaccuracies and positions you were already losing are left
 out. Finding a good move on your first try moves a card up a box, solving it
 after a wrong try or a hint keeps it where it is, and revealing the answer
 sends it back to tomorrow.

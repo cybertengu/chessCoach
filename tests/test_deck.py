@@ -296,3 +296,29 @@ def test_report_by_pattern_and_trouble_cards(db):
     assert report.patterns[0].tag is Tag.HUNG_PIECE and report.patterns[0].pass_rate == 25.0
     assert [c.mistake_id for c in report.trouble] == [fork]
     assert report.summary.in_deck == 2 and not report.empty
+
+
+def test_new_cards_a_day_is_a_saved_setting(db):
+    with db.connect() as conn:
+        g = _game(conn, "2026-11-01")
+        [_mistake(conn, g, ply, fen=f"{FENS[0][:-1]}{ply}") for ply in range(1, 16)]
+    deck = Deck(db)
+    assert deck.new_per_day == NEW_PER_DAY
+    deck.set_new_per_day(3)
+    assert Deck(MistakeDB(db.path)).new_per_day == 3  # stored, not kept in memory
+    assert len(deck.cards(TODAY)) == 3
+    assert deck.summary(TODAY).new_today == deck.summary(TODAY).new_per_day == 3
+    assert len(deck.cards(TODAY, new_per_day=5)) == 5  # an explicit count still wins
+    deck.set_new_per_day(0)
+    assert deck.cards(TODAY) == []
+    deck.set_new_per_day(None)
+    assert deck.new_per_day == NEW_PER_DAY
+    with pytest.raises(ValueError):
+        deck.set_new_per_day(-1)
+
+
+def test_a_broken_new_cards_setting_falls_back_to_the_default(db):
+    db.set_setting("deck.new_per_day", "lots")
+    assert Deck(db).new_per_day == NEW_PER_DAY
+    db.set_setting("deck.new_per_day", "5000")
+    assert Deck(db).new_per_day == 100

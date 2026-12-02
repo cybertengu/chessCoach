@@ -161,6 +161,17 @@ def test_deck_shows_todays_puzzles_without_positions(capsys):
     assert "e4" not in out and "a3" not in out  # no moves at all
 
 
+def test_deck_sets_new_cards_a_day(capsys):
+    from chesscoach.deck import Deck
+
+    assert cli.main(["deck", "--new-per-day", "4"]) == 0
+    assert "New cards a day: 4" in capsys.readouterr().out
+    assert Deck(MistakeDB()).new_per_day == 4
+    with pytest.raises(SystemExit):
+        cli.main(["deck", "--new-per-day", "-2"])
+    assert Deck(MistakeDB()).new_per_day == 4
+
+
 def test_report_ends_with_the_practice_deck(capsys):
     import datetime as dt
 

@@ -147,6 +147,13 @@ MIGRATIONS: list[str] = [
     CREATE INDEX reviews_by_mistake ON reviews (mistake_id);
     CREATE INDEX reviews_by_day ON reviews (reviewed_on);
     """,
+    # 5: settings shared by the app and the CLI (see MistakeDB.setting).
+    """
+    CREATE TABLE settings (
+        key TEXT PRIMARY KEY,              -- e.g. 'deck.new_per_day'
+        value TEXT NOT NULL
+    ) STRICT;
+    """,
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)
@@ -266,6 +273,24 @@ class MistakeDB:
             raise DatabaseError(f"Mistake database error: {exc}") from exc
         finally:
             conn.close()
+
+    def setting(self, key: str) -> str | None:
+        """The stored value of setting ``key``; None if it was never set."""
+        with self.connect() as conn:
+            row = conn.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
+        return row[0] if row else None
+
+    def set_setting(self, key: str, value: str | None) -> None:
+        """Store setting ``key``; None removes it, so its default applies again."""
+        with self.connect() as conn:
+            if value is None:
+                conn.execute("DELETE FROM settings WHERE key = ?", (key,))
+            else:
+                conn.execute(
+                    "INSERT INTO settings (key, value) VALUES (?, ?)"
+                    " ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+                    (key, value),
+                )
 
     def record_game(
         self,

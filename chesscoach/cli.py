@@ -16,7 +16,7 @@ from .cache import AnalysisCache, analyze_with_cache
 from .chesscom import ChessComError, recent_games
 from .classify import judge_game, player_color, side_accuracy
 from .db import DatabaseError, MistakeDB, parse_time_control, refutation_line
-from .deck import INTERVALS, NEW_PER_DAY, TROUBLE_LAPSES, TROUBLE_SHOWN, Deck, DeckReport, DeckSummary, Grade
+from .deck import INTERVALS, MAX_NEW_PER_DAY, NEW_PER_DAY, TROUBLE_LAPSES, TROUBLE_SHOWN, Deck, DeckReport, DeckSummary, Grade
 from .engine import EngineNotFoundError, open_engine
 from .pgn import PGNError, read_game_file
 from .report import Filters, Period, Report, ReportMistake, TimeClass, build_report
@@ -334,8 +334,19 @@ def _print_deck_report(deck: DeckReport) -> None:
 
 
 def _cmd_deck(args: argparse.Namespace) -> int:
-    _print_deck(Deck(MistakeDB()).summary(dt.date.today(), days_ahead=args.days))
+    deck = Deck(MistakeDB())
+    if args.new_per_day is not None:
+        deck.set_new_per_day(args.new_per_day)
+        print(f"New cards a day: {deck.new_per_day} (the app uses this too)\n")
+    _print_deck(deck.summary(dt.date.today(), days_ahead=args.days))
     return 0
+
+
+def _new_per_day(value: str) -> int:
+    count = int(value)
+    if not 0 <= count <= MAX_NEW_PER_DAY:
+        raise argparse.ArgumentTypeError(f"must be 0 to {MAX_NEW_PER_DAY}")
+    return count
 
 
 def _interval(days: int) -> str:
@@ -354,7 +365,7 @@ def _print_deck(s: DeckSummary) -> None:
           f"{_plural(s.session_size, 'puzzle')}"
           + (". Practice them in the app: Ctrl+P" if s.session_size else ""))
     print(f"  In the deck: {_plural(s.in_deck, 'card')}; {s.new_waiting} more waiting "
-          f"({NEW_PER_DAY} new a day)")
+          f"({s.new_per_day} new a day)")
     print("\nBoxes (next review after)")
     for box, count in s.boxes.items():
         print(f"  {box}  {_interval(INTERVALS[box]):>5}  {count:>4}  {'#' * min(count, 60)}")
@@ -502,6 +513,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
     deck.add_argument(
         "--days", type=int, default=7, metavar="N", help="Days ahead to show (default 7)"
+    )
+    deck.add_argument(
+        "--new-per-day",
+        type=_new_per_day,
+        metavar="N",
+        help=f"Set how many new cards enter the deck each day (0-{MAX_NEW_PER_DAY}, default {NEW_PER_DAY}); "
+        "saved for the app too",
     )
     deck.set_defaults(func=_cmd_deck)
 

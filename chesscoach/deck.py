@@ -16,7 +16,8 @@ stays due.
 Which mistakes become cards: your mistakes and blunders (not inaccuracies)
 with a known best move, except those made when you were already losing. A
 position that occurs more than once is one card. Cards enter the deck
-:data:`NEW_PER_DAY` at a time, blunders first, then the newest games.
+:attr:`Deck.new_per_day` at a time (default :data:`NEW_PER_DAY`), blunders
+first, then the newest games.
 :class:`Deck` keeps the schedule in the mistake database (``deck`` and
 ``reviews`` tables); it never shows or stores answers beyond what's there.
 """
@@ -41,8 +42,10 @@ MAX_BOX = max(INTERVALS)
 NEW_BOX = 0
 # A new card that passes on its first review skips box 1.
 FIRST_PASS_BOX = 2
-# How many cards are introduced to the deck per day.
+# How many cards are introduced to the deck per day, unless you change it.
 NEW_PER_DAY = 10
+MAX_NEW_PER_DAY = 100
+NEW_PER_DAY_SETTING = "deck.new_per_day"
 # A card missed this many times is a "trouble card" in the report.
 TROUBLE_LAPSES = 3
 # How many trouble cards the report lists.
@@ -161,6 +164,7 @@ class DeckSummary:
     boxes: dict[int, int]  # box -> cards in it, for every box
     upcoming: list[tuple[dt.date, int]]  # cards due on each of the next days
     recent: dict[Grade, int] = field(default_factory=dict)  # reviews in the last 30 days
+    new_per_day: int = NEW_PER_DAY  # the setting the summary was made with
 
     @property
     def in_deck(self) -> int:
@@ -234,8 +238,28 @@ class Deck:
     def __init__(self, db: MistakeDB) -> None:
         self.db = db
 
-    def cards(self, today: dt.date, new_per_day: int = NEW_PER_DAY) -> list[Card]:
-        """Today's session: the cards due (oldest first), then today's new cards."""
+    @property
+    def new_per_day(self) -> int:
+        """How many new cards a day: your setting, else :data:`NEW_PER_DAY`."""
+        try:
+            value = int(self.db.setting(NEW_PER_DAY_SETTING) or NEW_PER_DAY)
+        except ValueError:
+            return NEW_PER_DAY
+        return min(max(value, 0), MAX_NEW_PER_DAY)
+
+    def set_new_per_day(self, count: int | None) -> None:
+        """Change how many new cards a day (0 to :data:`MAX_NEW_PER_DAY`); None resets it."""
+        if count is not None and not 0 <= count <= MAX_NEW_PER_DAY:
+            raise ValueError(f"New cards a day must be 0 to {MAX_NEW_PER_DAY}, not {count}")
+        self.db.set_setting(NEW_PER_DAY_SETTING, None if count is None else str(count))
+
+    def cards(self, today: dt.date, new_per_day: int | None = None) -> list[Card]:
+        """Today's session: the cards due (oldest first), then today's new cards.
+
+        ``new_per_day`` overrides :attr:`new_per_day` for this call.
+        """
+        if new_per_day is None:
+            new_per_day = self.new_per_day
         with self.db.connect() as conn:
             due = [
                 r[0]
@@ -285,8 +309,10 @@ class Deck:
         return result
 
     def summary(
-        self, today: dt.date, new_per_day: int = NEW_PER_DAY, days_ahead: int = 7
+        self, today: dt.date, new_per_day: int | None = None, days_ahead: int = 7
     ) -> DeckSummary:
+        if new_per_day is None:
+            new_per_day = self.new_per_day
         with self.db.connect() as conn:
             iso = today.isoformat()
             due = conn.execute("SELECT COUNT(*) FROM deck WHERE due <= ?", (iso,)).fetchone()[0]
@@ -313,7 +339,7 @@ class Deck:
             (day, by_day.get(day.isoformat(), 0))
             for day in (today + dt.timedelta(days=n) for n in range(1, days_ahead + 1))
         ]
-        return DeckSummary(due, new_today, waiting, boxes, upcoming, recent)
+        return DeckSummary(due, new_today, waiting, boxes, upcoming, recent, new_per_day)
 
 
     def report(self, today: dt.date) -> DeckReport:

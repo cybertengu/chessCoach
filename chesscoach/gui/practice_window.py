@@ -19,19 +19,21 @@ import chess
 from PySide6.QtCore import QEvent, Qt, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
+    QAbstractSpinBox,
     QApplication,
     QDialog,
     QHBoxLayout,
     QLabel,
     QLineEdit,
     QPushButton,
+    QSpinBox,
     QVBoxLayout,
     QWidget,
 )
 
 from ..classify import Judgement
 from ..db import DatabaseError, MistakeDB
-from ..deck import INTERVALS, Card, Deck, Grade, Review
+from ..deck import INTERVALS, MAX_NEW_PER_DAY, Card, Deck, Grade, Review
 from ..engine import open_engine
 from ..pgn import PGNError, read_game
 from ..retry import AttemptResult, evaluate_attempt
@@ -132,6 +134,24 @@ class PracticeWindow(QDialog):
         self.message = QLabel()
         self.message.setWordWrap(True)
 
+        # How many new cards a day; saved in the database, so the CLI sees it too.
+        self.new_per_day = QSpinBox()
+        self.new_per_day.setRange(0, MAX_NEW_PER_DAY)
+        self.new_per_day.setToolTip(
+            "How many of your mistakes enter the deck as new cards each day.\n"
+            "Cards already due always come back, whatever this is set to."
+        )
+        try:
+            self.new_per_day.setValue(self.deck.new_per_day)
+        except DatabaseError:
+            self.new_per_day.setEnabled(False)
+        self.new_per_day.valueChanged.connect(self._set_new_per_day)
+        footer = QHBoxLayout()
+        footer.addWidget(QLabel("New cards a day:"))
+        footer.addWidget(self.new_per_day)
+        footer.addStretch(1)
+        footer.addWidget(self.close_button)
+
         right = QVBoxLayout()
         right.addWidget(self.header)
         right.addWidget(self.retry_panel)
@@ -140,11 +160,22 @@ class PracticeWindow(QDialog):
         right.addWidget(self.last_result)
         right.addWidget(self.message)
         right.addWidget(self.command_line)
-        right.addWidget(self.close_button, 0, Qt.AlignmentFlag.AlignRight)
+        right.addLayout(footer)
 
         layout = QHBoxLayout(self)
         layout.addWidget(self.board, 3)
         layout.addLayout(right, 2)
+
+    def _set_new_per_day(self, count: int) -> None:
+        try:
+            self.deck.set_new_per_day(count)
+        except DatabaseError as exc:
+            self.message.setText(f"⚠ Could not save the setting: {exc}")
+            return
+        if self.finished:
+            self.message.setText("Saved. Open Practice again to get the new cards.")
+        else:
+            self.message.setText("Saved. It applies from the next session.")
 
     # --- the session ------------------------------------------------------
 
@@ -476,8 +507,8 @@ class PracticeWindow(QDialog):
             return False
         if QApplication.activeModalWidget() not in (None, self):
             return False
-        if isinstance(QApplication.focusWidget(), QLineEdit):
-            return False  # typing on the ':' line: letters are just letters
+        if isinstance(QApplication.focusWidget(), (QLineEdit, QAbstractSpinBox)):
+            return False  # typing on the ':' line or in a number box: keys are just keys
         if event.modifiers() & (
             Qt.KeyboardModifier.ControlModifier
             | Qt.KeyboardModifier.AltModifier
