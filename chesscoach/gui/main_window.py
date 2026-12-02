@@ -125,9 +125,10 @@ class MainWindow(QMainWindow):
         self.addToolBar(toolbar)
 
         def action(text: str, slot, keys: str, shortcut=None, on_toolbar=True) -> QAction:
+            """``text`` may mark an Alt letter with ``&`` (menus underline it; the toolbar doesn't)."""
             act = QAction(text, self)
             act.triggered.connect(slot)
-            act.setToolTip(f"{text.rstrip('…')}  ({keys})")
+            act.setToolTip(f"{text.replace('&', '').rstrip('…')}  ({keys})")
             if shortcut:
                 act.setShortcut(shortcut)
             if on_toolbar:
@@ -138,18 +139,99 @@ class MainWindow(QMainWindow):
 
         # Single-letter keys are handled by the vim key parser (see keymap.py),
         # not by QAction shortcuts, so they can't fire while you type in a text box.
-        action("Open PGN…", self.open_file, "Ctrl+O or :e", QKeySequence.StandardKey.Open)
-        action("Paste PGN…", self.paste_pgn, "Ctrl+Shift+V or :paste", QKeySequence("Ctrl+Shift+V"))
-        action("Chess.com…", self.import_chesscom, "Ctrl+I or :cc", QKeySequence("Ctrl+I"))
-        action("My mistakes…", self.show_report, "Ctrl+R or :report", QKeySequence("Ctrl+R"))
-        action("Practice…", self.show_practice, "Ctrl+P or :practice", QKeySequence("Ctrl+P"))
+        open_act = action("&Open PGN…", self.open_file, "Ctrl+O or :e", QKeySequence.StandardKey.Open)
+        paste_act = action(
+            "&Paste PGN…", self.paste_pgn, "Ctrl+Shift+V or :paste", QKeySequence("Ctrl+Shift+V")
+        )
+        chesscom_act = action(
+            "Import from &Chess.com…", self.import_chesscom, "Ctrl+I or :cc", QKeySequence("Ctrl+I")
+        )
+        chesscom_act.setIconText("Chess.com…")
+        report_act = action("&My mistakes…", self.show_report, "Ctrl+R or :report", QKeySequence("Ctrl+R"))
+        practice_act = action(
+            "&Practice…", self.show_practice, "Ctrl+P or :practice", QKeySequence("Ctrl+P")
+        )
         toolbar.addSeparator()
-        action("Flip board", self.flip_board, "f")
-        self.retry_action = action("Try a better move", lambda: self.start_retry(), "t or Enter")
+        flip_act = action("&Flip board", self.flip_board, "f")
+        self.retry_action = action("&Try a better move", lambda: self.start_retry(), "t or Enter")
         self.retry_action.setEnabled(False)
         toolbar.addSeparator()
-        action("Keys", self.show_help, "?")
-        action("Quit", self.close, "Ctrl+Q or :q", QKeySequence("Ctrl+Q"), on_toolbar=False)
+        keys_act = action("&Keys", self.show_help, "?")
+        quit_act = action("&Quit", self.close, "Ctrl+Q or :q", QKeySequence("Ctrl+Q"), on_toolbar=False)
+        self._build_menus(
+            open_act, paste_act, chesscom_act, quit_act, flip_act, report_act, practice_act, keys_act
+        )
+
+    def _build_menus(
+        self, open_act, paste_act, chesscom_act, quit_act, flip_act, report_act, practice_act, keys_act
+    ) -> None:
+        """The menu bar: Alt + the underlined letter opens a menu, then its letter picks an item.
+
+        Single-letter keys are shown after a tab, so the menu lists them without
+        turning them into shortcuts (the vim key parser handles them).
+        """
+        bar = self.menuBar()
+
+        def item(menu, text: str, key: str, slot) -> QAction:
+            act = menu.addAction(f"{text}\t{key}")
+            act.triggered.connect(slot)
+            return act
+
+        file_menu = bar.addMenu("&File")
+        for act in (open_act, paste_act, chesscom_act):
+            file_menu.addAction(act)
+        file_menu.addSeparator()
+        file_menu.addAction(quit_act)
+
+        game = bar.addMenu("&Game")
+        game.addAction(flip_act)
+        game.addSeparator()
+        next_act = item(game, "&Next mistake", "n", lambda: self.step_mistake(1))
+        prev_act = item(game, "Pre&vious mistake", "N", lambda: self.step_mistake(-1))
+        item(game, "&Cycle mistake filter", "c", self.cycle_filter)
+        game.addAction(self.retry_action)
+
+        def update_game() -> None:
+            has_game = bool(self.moves) and not self.trying.active
+            for act in (next_act, prev_act):
+                act.setEnabled(has_game)
+
+        game.aboutToShow.connect(update_game)
+
+        puzzle = bar.addMenu("P&uzzle")
+        p_undo = item(puzzle, "&Undo your attempt", "u", self._retry_undo)
+        p_hint = item(puzzle, "&Hint", "H", self._retry_hint)
+        p_answer = item(puzzle, "&Show correct move", "s", self._retry_answer)
+        puzzle.addSeparator()
+        p_try = item(puzzle, "&Try moves", "P", self.start_trying)
+        p_back = item(puzzle, "&Back to the puzzle", "q", self.stop_trying)
+        p_explain = item(puzzle, "&Explain", "e", lambda: self.explainer.explain())
+        puzzle.addSeparator()
+        p_done = item(puzzle, "&Done", "q", self.exit_retry)
+
+        def update_puzzle() -> None:
+            in_puzzle = self.retry_ply is not None and not self.trying.active
+            p_undo.setEnabled(in_puzzle and self.retry_panel.undo_button.isEnabled())
+            for act in (p_hint, p_answer, p_try, p_done):
+                act.setEnabled(in_puzzle)
+            p_back.setEnabled(self.trying.active)
+            p_explain.setEnabled(in_puzzle and not self.retry_panel.explain_button.isHidden())
+
+        puzzle.aboutToShow.connect(update_puzzle)
+        self.puzzle_menu = puzzle
+
+        practice = bar.addMenu("P&ractice")
+        practice.addAction(practice_act)
+        practice.addAction(report_act)
+
+        help_menu = bar.addMenu("&Help")
+        keys_act.setText("&Keyboard shortcuts\t?")
+        keys_act.setIconText("Keys")
+        help_menu.addAction(keys_act)
+        self.retry_action.setText("&Try a better move\tt")
+        self.retry_action.setIconText("Try a better move")
+        flip_act.setText("&Flip board\tf")
+        flip_act.setIconText("Flip board")
 
     def _build_layout(self) -> None:
         # Left: board, navigation, graph.
