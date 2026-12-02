@@ -48,6 +48,7 @@ from .evalgraph import EvalGraph
 from .interactive import InteractiveBoard
 from .keymap import Command, KeyParser, Mode, parse_command_line
 from .keys import CommandLine, key_token
+from .explaining import ExplainRunner
 from .practice_window import PracticeWindow
 from .report_dialog import ReportDialog
 from .retry_panel import RetryPanel
@@ -212,6 +213,7 @@ class MainWindow(QMainWindow):
         self.retry_panel.next_requested.connect(lambda: self.step_mistake(1))
         self.retry_panel.exit_requested.connect(self.exit_retry)
         self.retry_panel.hide()
+        self.explainer = ExplainRunner(self.db, self.retry_panel, self)
 
         self.move_table = QTableWidget(0, 2)
         self.move_table.setHorizontalHeaderLabels(["White", "Black"])
@@ -687,6 +689,11 @@ class MainWindow(QMainWindow):
         if not self._is_my_error(j):
             return
         self._attempt_token += 1  # ignore results from any earlier attempt
+        mistake_id = self.mistake_ids.get(ply)
+        if mistake_id is None or mistake_id != self.explainer.mistake_id:
+            self.explainer.reset()  # another puzzle (undo keeps the explanation)
+        if ply in self.solved or ply in self.revealed:
+            self.explainer.offer(mistake_id)  # like the "missed" tags: no spoiler any more
         self.retry_ply = ply
         self.current_ply = ply
         m = j.move
@@ -735,6 +742,7 @@ class MainWindow(QMainWindow):
         ply = self.retry_ply
         self.retry_ply = None
         self._attempt_token += 1
+        self.explainer.reset()
         self.board.set_interactive(None)
         self.board.set_marks([])
         self.retry_panel.hide()
@@ -777,6 +785,7 @@ class MainWindow(QMainWindow):
         self._log_retry(self.db.record_attempt, result)
         if result.solved:
             self.solved.add(self.retry_ply)
+            self.explainer.offer(self.mistake_ids.get(self.retry_ply))
             self._populate_mistakes()
             text = f"<span style='color:#2e8b37'><b>✓ {result.feedback()}</b></span>"
             text += self._missed_text(self.retry_ply)
@@ -982,6 +991,8 @@ class MainWindow(QMainWindow):
             self._retry_hint()
         elif name == "solution":
             self._retry_answer()
+        elif name == "explain":
+            self.explainer.explain()
         elif name == "done":
             self.exit_retry()
 

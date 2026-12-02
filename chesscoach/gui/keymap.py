@@ -57,6 +57,7 @@ BINDINGS: dict[Mode, list[Binding]] = {
         Binding(("u", "Backspace"), "undo", "Undo your attempt"),
         Binding(("H",), "hint", "Hint: highlight the piece to move"),
         Binding(("s",), "solution", "Show the correct move"),
+        Binding(("e",), "explain", "Explain the mistake in words (local AI, once solved or shown)"),
         Binding(("q", "Esc"), "done", "Done: leave the puzzle"),
         *_COMMON,
     ],

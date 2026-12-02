@@ -12,7 +12,7 @@ Goal: find the mistakes that keep repeating across my games, then practice them 
 - [x] **3. Pattern tags**
   - Rule-based tags with python-chess: hung piece, missed capture, missed fork/pin/skewer, back-rank, missed mate, allowed mate.
   - Context tags: opening (move ≤ 12), time trouble (clock < 10% of the start time), already winning/losing.
-  - Optional, not done yet: a local LLM (Ollama) writes a short explanation from the engine facts, never judging moves itself.
+  - A local LLM (Ollama) writes a short explanation from the engine facts, never judging moves itself (**Explain**, e).
 - [x] **4. Batch analysis + "my top mistakes" report**
   - Analyze my last N Chess.com games (UsagiTengu) in one go.
   - Show counts by tag, phase and time control, trend over time, and links to example positions.
