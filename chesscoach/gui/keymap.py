@@ -17,6 +17,7 @@ import chess
 class Mode(Enum):
     NORMAL = "normal"  # browsing a game
     PUZZLE = "puzzle"  # retrying one of your mistakes
+    TRY = "try"  # trying out moves from a puzzle position (nothing counts)
 
 
 @dataclass(frozen=True)
@@ -57,9 +58,25 @@ BINDINGS: dict[Mode, list[Binding]] = {
         Binding(("u", "Backspace"), "undo", "Undo your attempt"),
         Binding(("H",), "hint", "Hint: highlight the piece to move"),
         Binding(("s",), "solution", "Show the correct move"),
+        Binding(("P",), "try_moves", "Try out moves for both sides (q goes back to the puzzle)"),
         Binding(("e",), "explain", "Explain the mistake in words (local AI, once solved or shown)"),
         Binding(("q", "Esc"), "done", "Done: leave the puzzle"),
         *_COMMON,
+    ],
+    Mode.TRY: [
+        Binding(("h",), "cursor_left", "Move the square cursor left"),
+        Binding(("l",), "cursor_right", "Move the square cursor right"),
+        Binding(("k",), "cursor_up", "Move the square cursor up"),
+        Binding(("j",), "cursor_down", "Move the square cursor down"),
+        Binding(("Space",), "pick", "Pick up / drop the piece under the cursor"),
+        Binding(("Left", "u", "Backspace"), "try_back", "Back one move"),
+        Binding(("Right",), "try_forward", "Forward one move (along the line)"),
+        Binding(("Home",), "try_start", "Back to the puzzle position"),
+        Binding(("End",), "try_end", "End of the line"),
+        Binding(("q", "Esc"), "try_exit", "Back to the puzzle, as you left it"),
+        Binding(("f",), "flip", "Flip the board"),
+        Binding(("?",), "help", "Show this list of keys"),
+        Binding((":",), "cmdline", "Command line: type a move like :Nf3"),
     ],
 }
 

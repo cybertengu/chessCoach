@@ -92,7 +92,11 @@ def _keys_html(keys: tuple[str, ...]) -> str:
 
 def key_help_html() -> str:
     """Cheat sheet built from the live bindings, so it can never go stale."""
-    titles = {Mode.NORMAL: "Browsing a game", Mode.PUZZLE: "Puzzle (retrying a mistake)"}
+    titles = {
+        Mode.NORMAL: "Browsing a game",
+        Mode.PUZZLE: "Puzzle (retrying a mistake)",
+        Mode.TRY: "Trying moves (P in a puzzle)",
+    }
     parts = []
     for mode, bindings in BINDINGS.items():
         rows = "".join(
