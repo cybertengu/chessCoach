@@ -730,3 +730,106 @@ def test_alt_letters_are_underlined_only_while_alt_is_held(qapp):
     finally:
         qapp.removeEventFilter(style.watcher)
         qapp.setStyle(old)
+
+
+def test_practice_asks_before_n_leaves_a_started_card(qapp, monkeypatch):
+    from test_explain import _store_mistake
+
+    from chesscoach.db import MistakeDB
+    from chesscoach.gui import dialogs
+
+    db = MistakeDB()
+    _store_mistake(db)
+    asked = []
+    answer = {"leave": False}
+
+    def confirmed(self):
+        asked.append(self.text())
+        return answer["leave"]
+
+    monkeypatch.setattr(dialogs.LeavePuzzleDialog, "confirmed", confirmed)
+    from chesscoach.gui.practice_window import PracticeWindow
+
+    window = PracticeWindow(db)
+    window.show()
+    window.start()
+    card = window.card
+    window.hint()
+    window.run_key_command("next_mistake")  # n by accident: stay
+    assert window.card is card and not window.finished and len(asked) == 1
+    assert "counts as missed" in asked[0]
+    with db.connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM reviews").fetchone()[0] == 0
+    answer["leave"] = True
+    window.retry_panel.next_button.click()  # the button asks too
+    assert window.replay and len(asked) == 2  # left as missed: its extra look comes next
+    window.hint()
+    window.next_card()
+    assert "extra look" in asked[2] and window.finished
+    window.close()
+
+
+def test_practice_leaves_an_untouched_or_revealed_card_without_asking(qapp, monkeypatch):
+    from test_explain import _store_mistake
+
+    from chesscoach.db import MistakeDB
+    from chesscoach.gui import dialogs
+    from chesscoach.gui.practice_window import PracticeWindow
+
+    def confirmed(self):
+        raise AssertionError("asked")
+
+    monkeypatch.setattr(dialogs.LeavePuzzleDialog, "confirmed", confirmed)
+    db = MistakeDB()
+    _store_mistake(db)
+    window = PracticeWindow(db)
+    window.show()
+    window.start()
+    window.next_card()  # untouched: a skip
+    assert window.finished
+    window.close()
+
+    window = PracticeWindow(db)
+    window.show()
+    window.start()
+    window.hint()
+    window.reveal()
+    window.next_card()  # the answer is out: nothing to lose
+    window.close()
+
+
+def test_leave_dialog_keys(qapp):
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QKeyEvent
+
+    from chesscoach.gui.dialogs import LeavePuzzleDialog
+
+    for key, text, leaves in [(Qt.Key.Key_N, "n", False), (Qt.Key.Key_Y, "y", True)]:
+        dialog = LeavePuzzleDialog("Go anyway?")
+        dialog.keyPressEvent(QKeyEvent(QKeyEvent.Type.KeyPress, key, Qt.KeyboardModifier.NoModifier, text))
+        assert (dialog.clickedButton() is dialog.leave) is leaves
+    assert LeavePuzzleDialog("x").defaultButton().text().startswith("Stay")
+
+
+@requires_stockfish
+def test_main_window_asks_before_n_leaves_a_tried_puzzle(qapp, monkeypatch):
+    from chesscoach.gui import dialogs
+    from chesscoach.gui.keymap import Command
+
+    asked = []
+    monkeypatch.setattr(dialogs.LeavePuzzleDialog, "confirmed", lambda self: asked.append(1) or False)
+    window = MainWindow()
+    monkeypatch.setattr(window, "_ask_my_color", lambda headers: chess.WHITE)
+    window.load_game(read_game((DATA / "hung_queen.pgn").read_text()), "test")
+    wait_until(qapp, lambda: window.analysis is not None)
+    window.filter_box.setCurrentIndex(0)  # all mistakes: two to step between
+    window.start_retry(5)
+    window.run_key_command(Command("prev_mistake"))  # untouched: no question
+    assert window.retry_ply == 3 and asked == []
+    window.run_key_command(Command("hint"))
+    window.run_key_command(Command("next_mistake"))
+    assert window.retry_ply == 3 and asked == [1]  # stayed
+    window.run_key_command(Command("solution"))  # revealed: free to go
+    window.run_key_command(Command("next_mistake"))
+    assert window.retry_ply == 5 and asked == [1]
+    window.close()

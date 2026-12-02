@@ -86,6 +86,34 @@ class SideDialog(QMessageBox):
         super().keyPressEvent(event)
 
 
+class LeavePuzzleDialog(QMessageBox):
+    """'Leave this puzzle?' asked before n / N leaves one you've started on.
+
+    Stay is the default, and n, Esc and Enter all stay, so pressing n twice by
+    accident still keeps you on the puzzle. Only y (or the Leave button) leaves.
+    """
+
+    def __init__(self, what: str, parent=None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Leave this puzzle?")
+        self.setText(f"You haven't solved this puzzle yet.\n\n{what}")
+        self.leave = self.addButton("Leave  (y)", QMessageBox.ButtonRole.AcceptRole)
+        self.stay = self.addButton("Stay  (n / Esc)", QMessageBox.ButtonRole.RejectRole)
+        self.setDefaultButton(self.stay)
+        self.setEscapeButton(self.stay)
+
+    def keyPressEvent(self, event) -> None:  # noqa: N802
+        button: QAbstractButton | None = {"y": self.leave, "n": self.stay}.get(event.text().lower())
+        if button is not None:
+            button.click()
+            return
+        super().keyPressEvent(event)
+
+    def confirmed(self) -> bool:
+        self.exec()
+        return self.clickedButton() is self.leave
+
+
 def _keys_html(keys: tuple[str, ...]) -> str:
     return " ".join(f"<code>{k}</code>" for k in keys)
 
