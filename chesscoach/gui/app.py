@@ -9,6 +9,7 @@ from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from ..engine import EngineNotFoundError, find_stockfish
+from . import mnemonics
 from .main_window import MainWindow
 
 
@@ -36,6 +37,7 @@ def main(argv: list[str] | None = None) -> int:
     QApplication.setDesktopFileName("chesscoach")
     app = QApplication(argv)
     app.setWindowIcon(QIcon.fromTheme("chesscoach"))
+    mnemonics.install(app)
 
     try:
         find_stockfish()

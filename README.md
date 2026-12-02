@@ -234,7 +234,8 @@ Everything can be done from the keyboard. Press `?` in the app for the full list
 
 The menu bar works with Alt too: **Alt+F** File, **Alt+G** Game, **Alt+U** Puzzle,
 **Alt+R** Practice, **Alt+H** Help, then the underlined letter picks an item
-(e.g. Alt+U, H for a hint). Each menu item shows its single key on the right.
+(e.g. Alt+U, H for a hint). As in GNOME, the letters are underlined only
+while you hold Alt. Each menu item shows its single key on the right.
 
 | Browsing | | Puzzle (retrying a mistake) | |
 |---|---|---|---|

@@ -705,3 +705,28 @@ def test_puzzle_menu_items_work_in_a_puzzle(qapp, monkeypatch):
     texts["&Done"].trigger()
     assert window.retry_ply is None
     window.close()
+
+
+def test_alt_letters_are_underlined_only_while_alt_is_held(qapp):
+    from PySide6.QtCore import QEvent, Qt
+    from PySide6.QtGui import QKeyEvent
+    from PySide6.QtWidgets import QStyle
+
+    from chesscoach.gui import mnemonics
+
+    old = qapp.style().name()
+    style = mnemonics.install(qapp)
+    try:
+        hint = QStyle.StyleHint.SH_UnderlineShortcut
+        assert qapp.style().styleHint(hint) == 0
+        window = MainWindow()
+        press = QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Alt, Qt.KeyboardModifier.AltModifier)
+        release = QKeyEvent(QEvent.Type.KeyRelease, Qt.Key.Key_Alt, Qt.KeyboardModifier.NoModifier)
+        QtWidgets.QApplication.sendEvent(window, press)
+        assert style.showing and qapp.style().styleHint(hint) == 1
+        QtWidgets.QApplication.sendEvent(window, release)
+        assert not style.showing
+        window.close()
+    finally:
+        qapp.removeEventFilter(style.watcher)
+        qapp.setStyle(old)
