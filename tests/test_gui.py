@@ -140,6 +140,10 @@ def test_show_correct_move_reveals_answer(qapp, monkeypatch, ollama):
     assert window.board.interactive_color == chess.WHITE
     window.exit_retry()
     assert window.retry_panel.explanation.isHidden()
+    # Back to browsing (q): the position after your move, with no leftover arrow.
+    assert window.board.board.fen() == window.boards[5].fen()
+    assert window.board.arrows == []
+    assert f"Best was <b>{best.best_move_san}</b>" in window.details.text()
     window.close()
 
 
