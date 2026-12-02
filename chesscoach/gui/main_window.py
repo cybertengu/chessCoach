@@ -718,17 +718,15 @@ class MainWindow(QMainWindow):
         last_move = self.moves[ply - 1] if ply > 0 else None
         judgement = self.judgements[ply - 1] if ply > 0 and self.judgements else None
 
-        arrows: list[Arrow] = []
+        # No best-move arrow here: this is the position *after* the move, so it
+        # would start from a square the piece has already left. The details
+        # text names the best move; the puzzle shows it as an arrow.
         highlight = None
         if judgement is not None and judgement.judgement.is_error:
             highlight = QColor(style.judgement_color(judgement.judgement))
             highlight.setAlpha(150)
-            if judgement.move.best_move_uci and not self._answer_hidden(judgement):
-                best = chess.Move.from_uci(judgement.move.best_move_uci)
-                arrows.append(Arrow(best.from_square, best.to_square, style.BEST_ARROW))
 
-        self.board.set_position(self.boards[ply], last_move=last_move,
-                                highlight_color=highlight, arrows=arrows)
+        self.board.set_position(self.boards[ply], last_move=last_move, highlight_color=highlight)
         self.graph.set_current_ply(ply)
         self._show_details(judgement)
         can_retry = self._is_my_error(judgement)
@@ -756,7 +754,7 @@ class MainWindow(QMainWindow):
             if self._answer_hidden(j):
                 text += "<br>There was a better move. Can you find it? Press <b>T</b> to try."
             else:
-                text += f"<br>Best was <b>{m.best_move_san}</b> (green arrow)"
+                text += f"<br>Best was <b>{m.best_move_san}</b>"
                 if m.best_line_san:
                     text += f": <i>{' '.join(m.best_line_san)}</i>"
             tags = self._visible_tags(j)
