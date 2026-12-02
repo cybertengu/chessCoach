@@ -39,7 +39,7 @@ from ..pgn import PGNError, read_game
 from ..retry import AttemptResult, evaluate_attempt
 from . import style
 from .board import Arrow
-from .dialogs import HelpDialog
+from .dialogs import HelpDialog, LeavePuzzleDialog
 from .explaining import ExplainRunner
 from .try_moves import TryMoves
 from .interactive import InteractiveBoard
@@ -198,8 +198,25 @@ class PracticeWindow(QDialog):
         self.index = -1
         self._advance()
 
+    def _may_leave_card(self) -> bool:
+        """Ask before n leaves a card you've tried (or taken a hint on) but not solved."""
+        card = self.card
+        if card is None or self.solved_now or self.revealed_now:
+            return True
+        if not (self.review.wrong_attempts or self.review.used_hint):
+            return True  # untouched: leaving is a skip, it stays due
+        what = (
+            "Move on anyway? This was its extra look for today; it stays in your deck."
+            if self.replay
+            else "Move on anyway? It counts as missed: you'll see it once more at the end of "
+            "this session, and again tomorrow."
+        )
+        return LeavePuzzleDialog(what, self).confirmed()
+
     def next_card(self) -> None:
         if self.finished:
+            return
+        if not self._may_leave_card():
             return
         self._leave_card()
         self._advance()

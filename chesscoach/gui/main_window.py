@@ -43,7 +43,14 @@ from ..retry import AttemptResult, evaluate_attempt
 from ..pgn import PGNError, read_game, read_game_file
 from ..tags import Tag, tag_mistake
 from .board import Arrow
-from .dialogs import ChessComDialog, HelpDialog, PastePGNDialog, SideDialog, saved_username
+from .dialogs import (
+    ChessComDialog,
+    HelpDialog,
+    LeavePuzzleDialog,
+    PastePGNDialog,
+    SideDialog,
+    saved_username,
+)
 from .evalgraph import EvalGraph
 from .interactive import InteractiveBoard
 from .keymap import Command, KeyParser, Mode, parse_command_line
@@ -100,6 +107,7 @@ class MainWindow(QMainWindow):
         # move is hidden everywhere so the player has to find it themselves.
         self.revealed: set[int] = set()
         self._attempt_thread: TaskThread | None = None
+        self.puzzle_started = False
         self._attempt_token = 0
         # Your mistakes are saved to the mistake database; ply -> mistakes.id.
         self.db = MistakeDB()
@@ -778,6 +786,8 @@ class MainWindow(QMainWindow):
             return
         self._attempt_token += 1  # ignore results from any earlier attempt
         self.trying.cancel()
+        if ply != self.retry_ply:
+            self.puzzle_started = False  # a try or a hint on this puzzle, this time
         mistake_id = self.mistake_ids.get(ply)
         if mistake_id is None or mistake_id != self.explainer.mistake_id:
             self.explainer.reset()  # another puzzle (undo keeps the explanation)
@@ -869,6 +879,7 @@ class MainWindow(QMainWindow):
         if self.trying.active:
             self.trying.play(move)
             return
+        self.puzzle_started = True
         j = self._judgement_at(self.retry_ply)
         if j is None:
             return
@@ -943,6 +954,7 @@ class MainWindow(QMainWindow):
             self.start_retry(self.retry_ply)
         best = chess.Move.from_uci(j.move.best_move_uci)
         self.board.set_hint(best.from_square)
+        self.puzzle_started = True
         self.retry_panel.set_feedback("Hint: the best move uses the piece on the highlighted square.")
 
     def _answer_arrows(self, j: MoveJudgement) -> list[Arrow]:
@@ -987,6 +999,15 @@ class MainWindow(QMainWindow):
         others = [p for p in self._unsolved_plies() if p != self.retry_ply]
         self.retry_panel.next_button.setEnabled(bool(others))
 
+    def _may_leave_puzzle(self) -> bool:
+        """Ask before n / N leaves a puzzle you've tried (or taken a hint on) but not solved."""
+        ply = self.retry_ply
+        if ply is None or not self.puzzle_started or ply in self.solved or ply in self.revealed:
+            return True
+        return LeavePuzzleDialog(
+            "Go to another mistake anyway? You can come back to this one later.", self
+        ).confirmed()
+
     def step_mistake(self, direction: int) -> None:
         """Start the puzzle for the next (1) or previous (-1) unsolved mistake, wrapping around."""
         minimum = FILTERS[self.filter_box.currentIndex()][1]
@@ -1002,6 +1023,8 @@ class MainWindow(QMainWindow):
                 self.statusBar().showMessage("You've fixed every mistake in this list.", 4000)
             return
         current = self.retry_ply if self.retry_ply is not None else self.current_ply
+        if unsolved != [current] and not self._may_leave_puzzle():
+            return
         if direction > 0:
             later = [p for p in unsolved if p > current]
             self.start_retry(later[0] if later else unsolved[0])
