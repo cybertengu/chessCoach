@@ -658,3 +658,50 @@ def test_try_moves_in_the_main_window_keeps_a_wrong_attempt_on_screen(qapp, monk
     assert (window.board.board.fen(), window.board.arrows, window.retry_panel.feedback.text()) == shown
     assert window.board.interactive_color is None  # still showing the attempt; u to undo
     window.close()
+
+
+def test_menu_bar_has_alt_letters_and_follows_the_puzzle_state(qapp):
+    window = MainWindow()
+    menus = {a.text(): a.menu() for a in window.menuBar().actions()}
+    assert list(menus) == ["&File", "&Game", "P&uzzle", "P&ractice", "&Help"]
+    letters = [t[t.index("&") + 1].lower() for t in menus]
+    assert len(set(letters)) == len(letters)  # every Alt letter opens one menu
+    for menu in menus.values():
+        items = [a.text() for a in menu.actions() if not a.isSeparator()]
+        item_letters = [t[t.index("&") + 1].lower() for t in items]
+        assert len(set(item_letters)) == len(item_letters), items
+
+    puzzle = window.puzzle_menu
+    puzzle.aboutToShow.emit()
+    texts = {a.text().split("\t")[0]: a for a in puzzle.actions() if not a.isSeparator()}
+    assert texts["&Hint"].text() == "&Hint\tH"  # the key is shown, not made a shortcut
+    assert texts["&Hint"].shortcut().isEmpty()
+    assert not any(a.isEnabled() for a in texts.values())  # no puzzle open
+    toolbar_texts = [a.iconText() for a in window.findChild(QtWidgets.QToolBar).actions() if a.text()]
+    assert "Chess.com…" in toolbar_texts and not any("&" in t or "\t" in t for t in toolbar_texts)
+    window.close()
+
+
+@requires_stockfish
+def test_puzzle_menu_items_work_in_a_puzzle(qapp, monkeypatch):
+    window = MainWindow()
+    monkeypatch.setattr(window, "_ask_my_color", lambda headers: chess.WHITE)
+    window.load_game(read_game((DATA / "hung_queen.pgn").read_text()), "test")
+    wait_until(qapp, lambda: window.analysis is not None)
+    window.start_retry(5)
+    puzzle = window.puzzle_menu
+    puzzle.aboutToShow.emit()
+    texts = {a.text().split("\t")[0]: a for a in puzzle.actions() if not a.isSeparator()}
+    assert texts["&Hint"].isEnabled() and texts["&Try moves"].isEnabled()
+    assert not texts["&Undo your attempt"].isEnabled() and not texts["&Back to the puzzle"].isEnabled()
+    texts["&Try moves"].trigger()
+    assert window.trying.active
+    puzzle.aboutToShow.emit()
+    assert texts["&Back to the puzzle"].isEnabled() and not texts["&Hint"].isEnabled()
+    texts["&Back to the puzzle"].trigger()
+    puzzle.aboutToShow.emit()  # the menu refreshes each time it opens
+    texts["&Show correct move"].trigger()
+    assert 5 in window.revealed
+    texts["&Done"].trigger()
+    assert window.retry_ply is None
+    window.close()

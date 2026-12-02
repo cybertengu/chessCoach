@@ -232,6 +232,10 @@ ollama pull qwen2.5:3b                     # about 2 GB; fine on a CPU-only lapt
 
 Everything can be done from the keyboard. Press `?` in the app for the full list.
 
+The menu bar works with Alt too: **Alt+F** File, **Alt+G** Game, **Alt+U** Puzzle,
+**Alt+R** Practice, **Alt+H** Help, then the underlined letter picks an item
+(e.g. Alt+U, H for a hint). Each menu item shows its single key on the right.
+
 | Browsing | | Puzzle (retrying a mistake) | |
 |---|---|---|---|
 | `h` / `l` | previous / next half-move | `h` `j` `k` `l` | move the square cursor |
