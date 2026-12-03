@@ -10,6 +10,7 @@ from PySide6.QtWidgets import QApplication, QMessageBox
 
 from ..engine import EngineNotFoundError, find_stockfish
 from . import mnemonics
+from .fullscreen import MAIN_KEY, show_window
 from .main_window import MainWindow
 
 
@@ -46,7 +47,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     window = MainWindow()
-    window.show()
+    show_window(window, MAIN_KEY)
     files = [a for a in argv[1:] if not a.startswith("-")]
     if files:
         window.load_file(files[0])
