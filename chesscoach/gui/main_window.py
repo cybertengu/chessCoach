@@ -49,6 +49,7 @@ from .interactive import InteractiveBoard
 from .keymap import Command, KeyParser, Mode, parse_command_line
 from .keys import CommandLine, key_token
 from .explaining import ExplainRunner
+from .fullscreen import MAIN_KEY, PRACTICE_KEY, add_full_screen_action, show_window
 from .try_moves import TryMoves
 from .practice_window import PracticeWindow
 from .report_dialog import ReportDialog
@@ -150,6 +151,7 @@ class MainWindow(QMainWindow):
         toolbar.addSeparator()
         action("Keys", self.show_help, "?")
         action("Quit", self.close, "Ctrl+Q or :q", QKeySequence("Ctrl+Q"), on_toolbar=False)
+        add_full_screen_action(self, MAIN_KEY)
 
     def _build_layout(self) -> None:
         # Left: board, navigation, graph.
@@ -348,7 +350,7 @@ class MainWindow(QMainWindow):
         if self._practice is None or not self._practice.isVisible():
             self._practice = PracticeWindow(self.db, self)
             self._practice.open_mistake.connect(self.open_mistake)
-            self._practice.show()
+            show_window(self._practice, PRACTICE_KEY)
             self._practice.start()
         self._practice.raise_()
         self._practice.activateWindow()

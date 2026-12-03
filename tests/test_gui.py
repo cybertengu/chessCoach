@@ -658,3 +658,26 @@ def test_try_moves_in_the_main_window_keeps_a_wrong_attempt_on_screen(qapp, monk
     assert (window.board.board.fen(), window.board.arrows, window.retry_panel.feedback.text()) == shown
     assert window.board.interactive_color is None  # still showing the attempt; u to undo
     window.close()
+
+
+def test_full_screen_is_remembered_per_window(qapp):
+    from chesscoach.gui.fullscreen import MAIN_KEY, PRACTICE_KEY, toggle_full_screen, wants_full_screen
+
+    QtCore.QSettings().remove("window")
+    window = MainWindow()
+    window.show()
+    toggle_full_screen(window, MAIN_KEY)
+    assert window.isFullScreen() and wants_full_screen(MAIN_KEY)
+    assert not wants_full_screen(PRACTICE_KEY)  # each window keeps its own choice
+
+    window.show_practice()  # opens the way it was left: not full screen
+    assert not window._practice.isFullScreen()
+    toggle_full_screen(window._practice, PRACTICE_KEY)
+    window._practice.close()
+    window.show_practice()  # a new session comes back full screen
+    assert window._practice.isFullScreen()
+    window._practice.close()
+
+    toggle_full_screen(window, MAIN_KEY)
+    assert not window.isFullScreen() and not wants_full_screen(MAIN_KEY)
+    window.close()
