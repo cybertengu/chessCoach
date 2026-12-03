@@ -43,7 +43,14 @@ from ..retry import AttemptResult, evaluate_attempt
 from ..pgn import PGNError, read_game, read_game_file
 from ..tags import Tag, tag_mistake
 from .board import Arrow
-from .dialogs import ChessComDialog, HelpDialog, PastePGNDialog, SideDialog, saved_username
+from .dialogs import (
+    ChessComDialog,
+    HelpDialog,
+    LeavePuzzleDialog,
+    PastePGNDialog,
+    SideDialog,
+    saved_username,
+)
 from .evalgraph import EvalGraph
 from .interactive import InteractiveBoard
 from .keymap import Command, KeyParser, Mode, parse_command_line
@@ -101,6 +108,7 @@ class MainWindow(QMainWindow):
         # move is hidden everywhere so the player has to find it themselves.
         self.revealed: set[int] = set()
         self._attempt_thread: TaskThread | None = None
+        self.puzzle_started = False
         self._attempt_token = 0
         # Your mistakes are saved to the mistake database; ply -> mistakes.id.
         self.db = MistakeDB()
@@ -126,9 +134,10 @@ class MainWindow(QMainWindow):
         self.addToolBar(toolbar)
 
         def action(text: str, slot, keys: str, shortcut=None, on_toolbar=True) -> QAction:
+            """``text`` may mark an Alt letter with ``&`` (menus underline it; the toolbar doesn't)."""
             act = QAction(text, self)
             act.triggered.connect(slot)
-            act.setToolTip(f"{text.rstrip('…')}  ({keys})")
+            act.setToolTip(f"{text.replace('&', '').rstrip('…')}  ({keys})")
             if shortcut:
                 act.setShortcut(shortcut)
             if on_toolbar:
@@ -139,19 +148,100 @@ class MainWindow(QMainWindow):
 
         # Single-letter keys are handled by the vim key parser (see keymap.py),
         # not by QAction shortcuts, so they can't fire while you type in a text box.
-        action("Open PGN…", self.open_file, "Ctrl+O or :e", QKeySequence.StandardKey.Open)
-        action("Paste PGN…", self.paste_pgn, "Ctrl+Shift+V or :paste", QKeySequence("Ctrl+Shift+V"))
-        action("Chess.com…", self.import_chesscom, "Ctrl+I or :cc", QKeySequence("Ctrl+I"))
-        action("My mistakes…", self.show_report, "Ctrl+R or :report", QKeySequence("Ctrl+R"))
-        action("Practice…", self.show_practice, "Ctrl+P or :practice", QKeySequence("Ctrl+P"))
+        open_act = action("&Open PGN…", self.open_file, "Ctrl+O or :e", QKeySequence.StandardKey.Open)
+        paste_act = action(
+            "&Paste PGN…", self.paste_pgn, "Ctrl+Shift+V or :paste", QKeySequence("Ctrl+Shift+V")
+        )
+        chesscom_act = action(
+            "Import from &Chess.com…", self.import_chesscom, "Ctrl+I or :cc", QKeySequence("Ctrl+I")
+        )
+        chesscom_act.setIconText("Chess.com…")
+        report_act = action("&My mistakes…", self.show_report, "Ctrl+R or :report", QKeySequence("Ctrl+R"))
+        practice_act = action(
+            "&Practice…", self.show_practice, "Ctrl+P or :practice", QKeySequence("Ctrl+P")
+        )
         toolbar.addSeparator()
-        action("Flip board", self.flip_board, "f")
-        self.retry_action = action("Try a better move", lambda: self.start_retry(), "t or Enter")
+        flip_act = action("&Flip board", self.flip_board, "f")
+        self.retry_action = action("&Try a better move", lambda: self.start_retry(), "t or Enter")
         self.retry_action.setEnabled(False)
         toolbar.addSeparator()
-        action("Keys", self.show_help, "?")
-        action("Quit", self.close, "Ctrl+Q or :q", QKeySequence("Ctrl+Q"), on_toolbar=False)
+        keys_act = action("&Keys", self.show_help, "?")
+        quit_act = action("&Quit", self.close, "Ctrl+Q or :q", QKeySequence("Ctrl+Q"), on_toolbar=False)
         add_full_screen_action(self, MAIN_KEY)
+        self._build_menus(
+            open_act, paste_act, chesscom_act, quit_act, flip_act, report_act, practice_act, keys_act
+        )
+
+    def _build_menus(
+        self, open_act, paste_act, chesscom_act, quit_act, flip_act, report_act, practice_act, keys_act
+    ) -> None:
+        """The menu bar: Alt + the underlined letter opens a menu, then its letter picks an item.
+
+        Single-letter keys are shown after a tab, so the menu lists them without
+        turning them into shortcuts (the vim key parser handles them).
+        """
+        bar = self.menuBar()
+
+        def item(menu, text: str, key: str, slot) -> QAction:
+            act = menu.addAction(f"{text}\t{key}")
+            act.triggered.connect(slot)
+            return act
+
+        file_menu = bar.addMenu("&File")
+        for act in (open_act, paste_act, chesscom_act):
+            file_menu.addAction(act)
+        file_menu.addSeparator()
+        file_menu.addAction(quit_act)
+
+        game = bar.addMenu("&Game")
+        game.addAction(flip_act)
+        game.addSeparator()
+        next_act = item(game, "&Next mistake", "n", lambda: self.step_mistake(1))
+        prev_act = item(game, "Pre&vious mistake", "N", lambda: self.step_mistake(-1))
+        item(game, "&Cycle mistake filter", "c", self.cycle_filter)
+        game.addAction(self.retry_action)
+
+        def update_game() -> None:
+            has_game = bool(self.moves) and not self.trying.active
+            for act in (next_act, prev_act):
+                act.setEnabled(has_game)
+
+        game.aboutToShow.connect(update_game)
+
+        puzzle = bar.addMenu("P&uzzle")
+        p_undo = item(puzzle, "&Undo your attempt", "u", self._retry_undo)
+        p_hint = item(puzzle, "&Hint", "H", self._retry_hint)
+        p_answer = item(puzzle, "&Show correct move", "s", self._retry_answer)
+        puzzle.addSeparator()
+        p_try = item(puzzle, "&Try moves", "P", self.start_trying)
+        p_back = item(puzzle, "&Back to the puzzle", "q", self.stop_trying)
+        p_explain = item(puzzle, "&Explain", "e", lambda: self.explainer.explain())
+        puzzle.addSeparator()
+        p_done = item(puzzle, "&Done", "q", self.exit_retry)
+
+        def update_puzzle() -> None:
+            in_puzzle = self.retry_ply is not None and not self.trying.active
+            p_undo.setEnabled(in_puzzle and self.retry_panel.undo_button.isEnabled())
+            for act in (p_hint, p_answer, p_try, p_done):
+                act.setEnabled(in_puzzle)
+            p_back.setEnabled(self.trying.active)
+            p_explain.setEnabled(in_puzzle and not self.retry_panel.explain_button.isHidden())
+
+        puzzle.aboutToShow.connect(update_puzzle)
+        self.puzzle_menu = puzzle
+
+        practice = bar.addMenu("P&ractice")
+        practice.addAction(practice_act)
+        practice.addAction(report_act)
+
+        help_menu = bar.addMenu("&Help")
+        keys_act.setText("&Keyboard shortcuts\t?")
+        keys_act.setIconText("Keys")
+        help_menu.addAction(keys_act)
+        self.retry_action.setText("&Try a better move\tt")
+        self.retry_action.setIconText("Try a better move")
+        flip_act.setText("&Flip board\tf")
+        flip_act.setIconText("Flip board")
 
     def _build_layout(self) -> None:
         # Left: board, navigation, graph.
@@ -630,17 +720,15 @@ class MainWindow(QMainWindow):
         last_move = self.moves[ply - 1] if ply > 0 else None
         judgement = self.judgements[ply - 1] if ply > 0 and self.judgements else None
 
-        arrows: list[Arrow] = []
+        # No best-move arrow here: this is the position *after* the move, so it
+        # would start from a square the piece has already left. The details
+        # text names the best move; the puzzle shows it as an arrow.
         highlight = None
         if judgement is not None and judgement.judgement.is_error:
             highlight = QColor(style.judgement_color(judgement.judgement))
             highlight.setAlpha(150)
-            if judgement.move.best_move_uci and not self._answer_hidden(judgement):
-                best = chess.Move.from_uci(judgement.move.best_move_uci)
-                arrows.append(Arrow(best.from_square, best.to_square, style.BEST_ARROW))
 
-        self.board.set_position(self.boards[ply], last_move=last_move,
-                                highlight_color=highlight, arrows=arrows)
+        self.board.set_position(self.boards[ply], last_move=last_move, highlight_color=highlight)
         self.graph.set_current_ply(ply)
         self._show_details(judgement)
         can_retry = self._is_my_error(judgement)
@@ -668,7 +756,7 @@ class MainWindow(QMainWindow):
             if self._answer_hidden(j):
                 text += "<br>There was a better move. Can you find it? Press <b>T</b> to try."
             else:
-                text += f"<br>Best was <b>{m.best_move_san}</b> (green arrow)"
+                text += f"<br>Best was <b>{m.best_move_san}</b>"
                 if m.best_line_san:
                     text += f": <i>{' '.join(m.best_line_san)}</i>"
             tags = self._visible_tags(j)
@@ -698,6 +786,8 @@ class MainWindow(QMainWindow):
             return
         self._attempt_token += 1  # ignore results from any earlier attempt
         self.trying.cancel()
+        if ply != self.retry_ply:
+            self.puzzle_started = False  # a try or a hint on this puzzle, this time
         mistake_id = self.mistake_ids.get(ply)
         if mistake_id is None or mistake_id != self.explainer.mistake_id:
             self.explainer.reset()  # another puzzle (undo keeps the explanation)
@@ -789,6 +879,7 @@ class MainWindow(QMainWindow):
         if self.trying.active:
             self.trying.play(move)
             return
+        self.puzzle_started = True
         j = self._judgement_at(self.retry_ply)
         if j is None:
             return
@@ -863,6 +954,7 @@ class MainWindow(QMainWindow):
             self.start_retry(self.retry_ply)
         best = chess.Move.from_uci(j.move.best_move_uci)
         self.board.set_hint(best.from_square)
+        self.puzzle_started = True
         self.retry_panel.set_feedback("Hint: the best move uses the piece on the highlighted square.")
 
     def _answer_arrows(self, j: MoveJudgement) -> list[Arrow]:
@@ -907,6 +999,15 @@ class MainWindow(QMainWindow):
         others = [p for p in self._unsolved_plies() if p != self.retry_ply]
         self.retry_panel.next_button.setEnabled(bool(others))
 
+    def _may_leave_puzzle(self) -> bool:
+        """Ask before n / N leaves a puzzle you've tried (or taken a hint on) but not solved."""
+        ply = self.retry_ply
+        if ply is None or not self.puzzle_started or ply in self.solved or ply in self.revealed:
+            return True
+        return LeavePuzzleDialog(
+            "Go to another mistake anyway? You can come back to this one later.", self
+        ).confirmed()
+
     def step_mistake(self, direction: int) -> None:
         """Start the puzzle for the next (1) or previous (-1) unsolved mistake, wrapping around."""
         minimum = FILTERS[self.filter_box.currentIndex()][1]
@@ -922,6 +1023,8 @@ class MainWindow(QMainWindow):
                 self.statusBar().showMessage("You've fixed every mistake in this list.", 4000)
             return
         current = self.retry_ply if self.retry_ply is not None else self.current_ply
+        if unsolved != [current] and not self._may_leave_puzzle():
+            return
         if direction > 0:
             later = [p for p in unsolved if p > current]
             self.start_retry(later[0] if later else unsolved[0])

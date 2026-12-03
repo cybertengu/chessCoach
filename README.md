@@ -232,6 +232,11 @@ ollama pull qwen2.5:3b                     # about 2 GB; fine on a CPU-only lapt
 
 Everything can be done from the keyboard. Press `?` in the app for the full list.
 
+The menu bar works with Alt too: **Alt+F** File, **Alt+G** Game, **Alt+U** Puzzle,
+**Alt+R** Practice, **Alt+H** Help, then the underlined letter picks an item
+(e.g. Alt+U, H for a hint). As in GNOME, the letters are underlined only
+while you hold Alt. Each menu item shows its single key on the right.
+
 | Browsing | | Puzzle (retrying a mistake) | |
 |---|---|---|---|
 | `h` / `l` | previous / next half-move | `h` `j` `k` `l` | move the square cursor |
@@ -252,6 +257,8 @@ notation: a lowercase `b` is the b-file, so `:bxc5` is the b-pawn's capture
 when there is one, and `:Bxc5` the bishop's (`:bd4`, which no pawn can play,
 is the bishop).
 Single-letter keys are ignored while you type in a text box.
+If you press `n` or `N` (or **Next card**) partway through a puzzle you've
+tried or taken a hint on, it asks before leaving; `n`, Esc or Enter stay, `y` leaves.
 
 ## Credits
 
