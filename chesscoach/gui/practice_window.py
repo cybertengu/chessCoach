@@ -41,7 +41,7 @@ from . import style
 from .board import Arrow
 from .dialogs import HelpDialog, LeavePuzzleDialog
 from .explaining import ExplainRunner
-from .fullscreen import PRACTICE_KEY, add_full_screen_action
+from .window_state import add_full_screen_action
 from .try_moves import TryMoves
 from .interactive import InteractiveBoard
 from .keymap import KeyParser, Mode, parse_command_line
@@ -94,7 +94,7 @@ class PracticeWindow(QDialog):
         self.keys = KeyParser()
 
         self._build()
-        add_full_screen_action(self, PRACTICE_KEY)
+        add_full_screen_action(self)
         QApplication.instance().installEventFilter(self)
 
     def _build(self) -> None:

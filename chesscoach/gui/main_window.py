@@ -56,7 +56,7 @@ from .interactive import InteractiveBoard
 from .keymap import Command, KeyParser, Mode, parse_command_line
 from .keys import CommandLine, key_token
 from .explaining import ExplainRunner
-from .fullscreen import MAIN_KEY, PRACTICE_KEY, add_full_screen_action, show_window
+from .window_state import MAIN_KEY, PRACTICE_KEY, add_full_screen_action, show_window
 from .try_moves import TryMoves
 from .practice_window import PracticeWindow
 from .report_dialog import ReportDialog
@@ -167,7 +167,7 @@ class MainWindow(QMainWindow):
         toolbar.addSeparator()
         keys_act = action("&Keys", self.show_help, "?")
         quit_act = action("&Quit", self.close, "Ctrl+Q or :q", QKeySequence("Ctrl+Q"), on_toolbar=False)
-        add_full_screen_action(self, MAIN_KEY)
+        add_full_screen_action(self)
         self._build_menus(
             open_act, paste_act, chesscom_act, quit_act, flip_act, report_act, practice_act, keys_act
         )

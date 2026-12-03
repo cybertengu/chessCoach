@@ -88,7 +88,7 @@ CTRL_SHORTCUTS = [
     ("Ctrl+R", "My mistakes: the report  (:report)"),
     ("Ctrl+P", "Practice: today's puzzles from your deck  (:practice)"),
     ("Ctrl+Q", "Quit  (:q)"),
-    ("F11", "Full screen on/off (remembered for next time; main and practice windows each)"),
+    ("F11", "Full screen on/off (each window reopens maximized or full screen if you left it that way)"),
 ]
 
 
