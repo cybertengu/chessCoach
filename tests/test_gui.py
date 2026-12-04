@@ -687,6 +687,35 @@ def test_full_screen_is_remembered_per_window(qapp):
     window.close()
 
 
+def test_maximized_and_size_are_remembered_per_window(qapp):
+    from chesscoach.gui.fullscreen import MAIN_KEY, show_window, wants_maximized
+
+    QtCore.QSettings().remove("window")
+    window = MainWindow()
+    show_window(window, MAIN_KEY)
+    window.showMaximized()  # what a title-bar double-click does
+    assert wants_maximized(MAIN_KEY)
+
+    window.show_practice()
+    assert not window._practice.isMaximized()
+    window._practice.showNormal()
+    window._practice.resize(950, 650)
+    window._practice.showMaximized()
+    window._practice.close()
+    window.show_practice()  # a new session comes back maximized
+    assert window._practice.isMaximized()
+    window._practice.showNormal()  # and un-maximizes to the size it had
+    assert window._practice.size() == QtCore.QSize(950, 650)
+    window._practice.close()
+    window.close()
+
+    again = MainWindow()
+    show_window(again, MAIN_KEY)
+    assert again.isMaximized()
+    again.close()
+    QtCore.QSettings().remove("window")
+
+
 def test_menu_bar_has_alt_letters_and_follows_the_puzzle_state(qapp):
     window = MainWindow()
     menus = {a.text(): a.menu() for a in window.menuBar().actions()}
