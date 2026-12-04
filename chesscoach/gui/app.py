@@ -10,7 +10,7 @@ from PySide6.QtWidgets import QApplication, QMessageBox
 
 from ..engine import EngineNotFoundError, find_stockfish
 from . import mnemonics
-from .fullscreen import MAIN_KEY, show_window
+from .window_state import MAIN_KEY, show_window
 from .main_window import MainWindow
 
 

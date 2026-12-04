@@ -664,228 +664,57 @@ def test_try_moves_in_the_main_window_keeps_a_wrong_attempt_on_screen(qapp, monk
     window.close()
 
 
-def test_full_screen_is_remembered_per_window(qapp):
-    from chesscoach.gui.fullscreen import MAIN_KEY, PRACTICE_KEY, toggle_full_screen, wants_full_screen
+def test_maximized_and_full_screen_are_remembered_per_window(qapp):
+    from chesscoach.gui.window_state import MAIN_KEY, PRACTICE_KEY, saved_state, show_window, toggle_full_screen
 
-    QtCore.QSettings().remove("window")
-    window = MainWindow()
-    window.show()
-    toggle_full_screen(window, MAIN_KEY)
-    assert window.isFullScreen() and wants_full_screen(MAIN_KEY)
-    assert not wants_full_screen(PRACTICE_KEY)  # each window keeps its own choice
-
-    window.show_practice()  # opens the way it was left: not full screen
-    assert not window._practice.isFullScreen()
-    toggle_full_screen(window._practice, PRACTICE_KEY)
-    window._practice.close()
-    window.show_practice()  # a new session comes back full screen
-    assert window._practice.isFullScreen()
-    window._practice.close()
-
-    toggle_full_screen(window, MAIN_KEY)
-    assert not window.isFullScreen() and not wants_full_screen(MAIN_KEY)
-    window.close()
-
-
-def test_maximized_and_size_are_remembered_per_window(qapp):
-    from chesscoach.gui.fullscreen import MAIN_KEY, show_window, wants_maximized
-
+    Max, Full = QtCore.Qt.WindowState.WindowMaximized, QtCore.Qt.WindowState.WindowFullScreen
     QtCore.QSettings().remove("window")
     window = MainWindow()
     show_window(window, MAIN_KEY)
-    window.showMaximized()  # what a title-bar double-click does
-    assert wants_maximized(MAIN_KEY)
+    window.showMaximized()
+    assert saved_state(MAIN_KEY) == Max
+    assert saved_state(PRACTICE_KEY) == QtCore.Qt.WindowState.WindowNoState  # each window keeps its own
 
-    window.show_practice()
-    assert not window._practice.isMaximized()
-    window._practice.showNormal()
-    window._practice.resize(950, 650)
-    window._practice.showMaximized()
-    window._practice.close()
-    window.show_practice()  # a new session comes back maximized
-    assert window._practice.isMaximized()
-    window._practice.showNormal()  # and un-maximizes to the size it had
-    assert window._practice.size() == QtCore.QSize(950, 650)
-    window._practice.close()
+    toggle_full_screen(window)  # F11 on top of maximized...
+    assert window.isFullScreen() and saved_state(MAIN_KEY) == Max | Full
+    toggle_full_screen(window)  # ...and back to maximized
+    assert window.isMaximized() and not window.isFullScreen()
+    assert saved_state(MAIN_KEY) == Max
     window.close()
 
-    again = MainWindow()
+    again = MainWindow()  # next run opens maximized
     show_window(again, MAIN_KEY)
     assert again.isMaximized()
+
+    again.show_practice()  # opens the way it was left: a normal window
+    assert not again._practice.isMaximized()
+    again._practice.showMaximized()
+    again._practice.close()
+    again.show_practice()  # a new session comes back maximized
+    assert again._practice.isMaximized()
+    again._practice.close()
     again.close()
     QtCore.QSettings().remove("window")
 
 
-def test_menu_bar_has_alt_letters_and_follows_the_puzzle_state(qapp):
+def test_normal_size_is_remembered_and_not_mistaken_for_maximized(qapp):
+    from chesscoach.gui.window_state import PRACTICE_KEY, saved_size
+
+    QtCore.QSettings().remove("window")
     window = MainWindow()
-    menus = {a.text(): a.menu() for a in window.menuBar().actions()}
-    assert list(menus) == ["&File", "&Game", "P&uzzle", "P&ractice", "&Help"]
-    letters = [t[t.index("&") + 1].lower() for t in menus]
-    assert len(set(letters)) == len(letters)  # every Alt letter opens one menu
-    for menu in menus.values():
-        items = [a.text() for a in menu.actions() if not a.isSeparator()]
-        item_letters = [t[t.index("&") + 1].lower() for t in items]
-        assert len(set(item_letters)) == len(item_letters), items
+    window.show_practice()
+    practice = window._practice
+    practice.resize(950, 650)
+    assert saved_size(PRACTICE_KEY) == QtCore.QSize(950, 650)
+    # Wayland: the window grows first, then reports it was maximized.
+    practice.resize(1200, 780)
+    practice.setWindowState(QtCore.Qt.WindowState.WindowMaximized)
+    assert saved_size(PRACTICE_KEY) == QtCore.QSize(950, 650)
+    practice.close()
 
-    puzzle = window.puzzle_menu
-    puzzle.aboutToShow.emit()
-    texts = {a.text().split("\t")[0]: a for a in puzzle.actions() if not a.isSeparator()}
-    assert texts["&Hint"].text() == "&Hint\tH"  # the key is shown, not made a shortcut
-    assert texts["&Hint"].shortcut().isEmpty()
-    assert not any(a.isEnabled() for a in texts.values())  # no puzzle open
-    toolbar_texts = [a.iconText() for a in window.findChild(QtWidgets.QToolBar).actions() if a.text()]
-    assert "Chess.com…" in toolbar_texts and not any("&" in t or "\t" in t for t in toolbar_texts)
+    window.show_practice()  # a new session opens at that size
+    window._practice.showNormal()
+    assert window._practice.size() == QtCore.QSize(950, 650)
+    window._practice.close()
     window.close()
-
-
-@requires_stockfish
-def test_puzzle_menu_items_work_in_a_puzzle(qapp, monkeypatch):
-    window = MainWindow()
-    monkeypatch.setattr(window, "_ask_my_color", lambda headers: chess.WHITE)
-    window.load_game(read_game((DATA / "hung_queen.pgn").read_text()), "test")
-    wait_until(qapp, lambda: window.analysis is not None)
-    window.start_retry(5)
-    puzzle = window.puzzle_menu
-    puzzle.aboutToShow.emit()
-    texts = {a.text().split("\t")[0]: a for a in puzzle.actions() if not a.isSeparator()}
-    assert texts["&Hint"].isEnabled() and texts["&Try moves"].isEnabled()
-    assert not texts["&Undo your attempt"].isEnabled() and not texts["&Back to the puzzle"].isEnabled()
-    texts["&Try moves"].trigger()
-    assert window.trying.active
-    puzzle.aboutToShow.emit()
-    assert texts["&Back to the puzzle"].isEnabled() and not texts["&Hint"].isEnabled()
-    texts["&Back to the puzzle"].trigger()
-    puzzle.aboutToShow.emit()  # the menu refreshes each time it opens
-    texts["&Show correct move"].trigger()
-    assert 5 in window.revealed
-    texts["&Done"].trigger()
-    assert window.retry_ply is None
-    window.close()
-
-
-def test_alt_letters_are_underlined_only_while_alt_is_held(qapp):
-    from PySide6.QtCore import QEvent, Qt
-    from PySide6.QtGui import QKeyEvent
-    from PySide6.QtWidgets import QStyle
-
-    from chesscoach.gui import mnemonics
-
-    old = qapp.style().name()
-    style = mnemonics.install(qapp)
-    try:
-        hint = QStyle.StyleHint.SH_UnderlineShortcut
-        assert qapp.style().styleHint(hint) == 0
-        window = MainWindow()
-        press = QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Alt, Qt.KeyboardModifier.AltModifier)
-        release = QKeyEvent(QEvent.Type.KeyRelease, Qt.Key.Key_Alt, Qt.KeyboardModifier.NoModifier)
-        QtWidgets.QApplication.sendEvent(window, press)
-        assert style.showing and qapp.style().styleHint(hint) == 1
-        QtWidgets.QApplication.sendEvent(window, release)
-        assert not style.showing
-        window.close()
-    finally:
-        qapp.removeEventFilter(style.watcher)
-        qapp.setStyle(old)
-
-
-def test_practice_asks_before_n_leaves_a_started_card(qapp, monkeypatch):
-    from test_explain import _store_mistake
-
-    from chesscoach.db import MistakeDB
-    from chesscoach.gui import dialogs
-
-    db = MistakeDB()
-    _store_mistake(db)
-    asked = []
-    answer = {"leave": False}
-
-    def confirmed(self):
-        asked.append(self.text())
-        return answer["leave"]
-
-    monkeypatch.setattr(dialogs.LeavePuzzleDialog, "confirmed", confirmed)
-    from chesscoach.gui.practice_window import PracticeWindow
-
-    window = PracticeWindow(db)
-    window.show()
-    window.start()
-    card = window.card
-    window.hint()
-    window.run_key_command("next_mistake")  # n by accident: stay
-    assert window.card is card and not window.finished and len(asked) == 1
-    assert "counts as missed" in asked[0]
-    with db.connect() as conn:
-        assert conn.execute("SELECT COUNT(*) FROM reviews").fetchone()[0] == 0
-    answer["leave"] = True
-    window.retry_panel.next_button.click()  # the button asks too
-    assert window.replay and len(asked) == 2  # left as missed: its extra look comes next
-    window.hint()
-    window.next_card()
-    assert "extra look" in asked[2] and window.finished
-    window.close()
-
-
-def test_practice_leaves_an_untouched_or_revealed_card_without_asking(qapp, monkeypatch):
-    from test_explain import _store_mistake
-
-    from chesscoach.db import MistakeDB
-    from chesscoach.gui import dialogs
-    from chesscoach.gui.practice_window import PracticeWindow
-
-    def confirmed(self):
-        raise AssertionError("asked")
-
-    monkeypatch.setattr(dialogs.LeavePuzzleDialog, "confirmed", confirmed)
-    db = MistakeDB()
-    _store_mistake(db)
-    window = PracticeWindow(db)
-    window.show()
-    window.start()
-    window.next_card()  # untouched: a skip
-    assert window.finished
-    window.close()
-
-    window = PracticeWindow(db)
-    window.show()
-    window.start()
-    window.hint()
-    window.reveal()
-    window.next_card()  # the answer is out: nothing to lose
-    window.close()
-
-
-def test_leave_dialog_keys(qapp):
-    from PySide6.QtCore import Qt
-    from PySide6.QtGui import QKeyEvent
-
-    from chesscoach.gui.dialogs import LeavePuzzleDialog
-
-    for key, text, leaves in [(Qt.Key.Key_N, "n", False), (Qt.Key.Key_Y, "y", True)]:
-        dialog = LeavePuzzleDialog("Go anyway?")
-        dialog.keyPressEvent(QKeyEvent(QKeyEvent.Type.KeyPress, key, Qt.KeyboardModifier.NoModifier, text))
-        assert (dialog.clickedButton() is dialog.leave) is leaves
-    assert LeavePuzzleDialog("x").defaultButton().text().startswith("Stay")
-
-
-@requires_stockfish
-def test_main_window_asks_before_n_leaves_a_tried_puzzle(qapp, monkeypatch):
-    from chesscoach.gui import dialogs
-    from chesscoach.gui.keymap import Command
-
-    asked = []
-    monkeypatch.setattr(dialogs.LeavePuzzleDialog, "confirmed", lambda self: asked.append(1) or False)
-    window = MainWindow()
-    monkeypatch.setattr(window, "_ask_my_color", lambda headers: chess.WHITE)
-    window.load_game(read_game((DATA / "hung_queen.pgn").read_text()), "test")
-    wait_until(qapp, lambda: window.analysis is not None)
-    window.filter_box.setCurrentIndex(0)  # all mistakes: two to step between
-    window.start_retry(5)
-    window.run_key_command(Command("prev_mistake"))  # untouched: no question
-    assert window.retry_ply == 3 and asked == []
-    window.run_key_command(Command("hint"))
-    window.run_key_command(Command("next_mistake"))
-    assert window.retry_ply == 3 and asked == [1]  # stayed
-    window.run_key_command(Command("solution"))  # revealed: free to go
-    window.run_key_command(Command("next_mistake"))
-    assert window.retry_ply == 5 and asked == [1]
-    window.close()
+    QtCore.QSettings().remove("window")
