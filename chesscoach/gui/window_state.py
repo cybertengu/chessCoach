@@ -1,8 +1,8 @@
-"""Remember whether each window was left maximized or full screen (F11)."""
+"""Remember each window's size, and whether it was left maximized or full screen (F11)."""
 
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, QObject, QSettings, Qt
+from PySide6.QtCore import QEvent, QObject, QSettings, QSize, Qt
 from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import QWidget
 
@@ -36,21 +36,45 @@ def _save_state(window: QWidget, key: str) -> None:
         settings.setValue(f"{key}/{name}", bool(state & bit))
 
 
+def saved_size(key: str) -> QSize | None:
+    """The normal (unmaximized) size ``key``'s window was left at."""
+    size = QSettings().value(f"{key}/size")
+    return size if isinstance(size, QSize) and size.isValid() else None
+
+
+_BIG = Qt.WindowState.WindowMaximized | Qt.WindowState.WindowFullScreen
+
+
 class _StateWatcher(QObject):
-    """Saves the window's state whenever it is maximized, restored or made full screen."""
+    """Saves the window's state whenever it is maximized, restored or made full screen,
+    and its size whenever you resize it as a normal window."""
 
     def __init__(self, window: QWidget, key: str) -> None:
         super().__init__(window)
         self._key = key
+        self._size = window.size()
+        self._previous_size = self._size
 
     def eventFilter(self, obj: QObject, event: QEvent) -> bool:
-        if event.type() == QEvent.Type.WindowStateChange and obj.isVisible():
+        if not obj.isVisible():
+            return False
+        if event.type() == QEvent.Type.WindowStateChange:
             _save_state(obj, self._key)
+            if obj.windowState() & _BIG and self._size == obj.size():
+                # On Wayland the window grows before it says it was maximized,
+                # so that last "normal" size was really the maximized one.
+                self._size = self._previous_size
+                QSettings().setValue(f"{self._key}/size", self._size)
+        elif event.type() == QEvent.Type.Resize and not obj.windowState() & _BIG:
+            self._previous_size, self._size = self._size, event.size()
+            QSettings().setValue(f"{self._key}/size", self._size)
         return False
 
 
 def show_window(window: QWidget, key: str) -> None:
     """Show ``window`` the way you left it last time, and keep remembering."""
+    if size := saved_size(key):
+        window.resize(size)
     window.setWindowState(saved_state(key))
     window.show()
     window.installEventFilter(_StateWatcher(window, key))

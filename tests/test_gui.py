@@ -695,3 +695,26 @@ def test_maximized_and_full_screen_are_remembered_per_window(qapp):
     again._practice.close()
     again.close()
     QtCore.QSettings().remove("window")
+
+
+def test_normal_size_is_remembered_and_not_mistaken_for_maximized(qapp):
+    from chesscoach.gui.window_state import PRACTICE_KEY, saved_size
+
+    QtCore.QSettings().remove("window")
+    window = MainWindow()
+    window.show_practice()
+    practice = window._practice
+    practice.resize(950, 650)
+    assert saved_size(PRACTICE_KEY) == QtCore.QSize(950, 650)
+    # Wayland: the window grows first, then reports it was maximized.
+    practice.resize(1200, 780)
+    practice.setWindowState(QtCore.Qt.WindowState.WindowMaximized)
+    assert saved_size(PRACTICE_KEY) == QtCore.QSize(950, 650)
+    practice.close()
+
+    window.show_practice()  # a new session opens at that size
+    window._practice.showNormal()
+    assert window._practice.size() == QtCore.QSize(950, 650)
+    window._practice.close()
+    window.close()
+    QtCore.QSettings().remove("window")
