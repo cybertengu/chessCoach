@@ -8,6 +8,7 @@ from chesscoach.analysis import Evaluation, GameAnalysis, MoveAnalysis
 from chesscoach.classify import Judgement, judge_game
 from chesscoach.db import (
     DatabaseError,
+    GameProgress,
     MistakeDB,
     default_db_path,
     game_key,
@@ -382,3 +383,31 @@ def test_game_pgn_is_kept_and_never_cleared():
     db.record_game(analysis, judge_game(analysis), chess.WHITE)  # no PGN this time
     with db.connect() as conn:
         assert conn.execute("SELECT pgn FROM games").fetchone()[0] == "1. e4 *"
+
+
+def test_progress_by_link_counts_solved_and_shown_mistakes():
+    db = MistakeDB()
+    link = HEADERS["Link"]
+    assert db.progress_by_link([link]) == {}  # not analyzed yet
+
+    ids = _record(db).mistake_ids
+    progress = db.progress_by_link([link, "https://www.chess.com/game/live/999"])
+    assert progress == {link: GameProgress(mistakes=2, solved=0, shown=0)}
+    assert not progress[link].done
+
+    db.record_attempt(ids[5], _attempt("Bc4", "f1c4", Judgement.BEST))
+    db.record_reveal(ids[3])
+    assert db.progress_by_link([link])[link] == GameProgress(mistakes=2, solved=1, shown=1)
+    assert db.progress_by_link([link])[link].done
+
+    # Solving one whose answer was shown counts it as solved, not twice.
+    db.record_attempt(ids[3], _attempt("Nf3", "g1f3", Judgement.BEST))
+    assert db.progress_by_link([link])[link] == GameProgress(mistakes=2, solved=2, shown=0)
+
+
+def test_progress_of_a_game_without_mistakes_is_done():
+    db = MistakeDB()
+    _record(db, color=chess.BLACK)  # Black plays fine in the test game
+    progress = db.progress_by_link([HEADERS["Link"]])[HEADERS["Link"]]
+    assert progress == GameProgress(mistakes=0, solved=0, shown=0)
+    assert progress.done

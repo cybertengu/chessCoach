@@ -240,6 +240,20 @@ def parse_time_control(value: str | None) -> tuple[int | None, int | None]:
 
 
 @dataclass(frozen=True)
+class GameProgress:
+    """How far you've got retrying one stored game's mistakes."""
+
+    mistakes: int  # your flagged moves in the game
+    solved: int  # of those, ever solved
+    shown: int  # of those, never solved but with the answer revealed
+
+    @property
+    def done(self) -> bool:
+        """True when no mistake is left to puzzle out (each one solved or shown)."""
+        return self.solved + self.shown >= self.mistakes
+
+
+@dataclass(frozen=True)
 class RecordedGame:
     game_id: int
     mistake_ids: dict[int, int]  # ply -> mistakes.id, for every stored mistake of the game
@@ -406,6 +420,32 @@ class MistakeDB:
                 "SELECT 1 FROM games WHERE key = ? AND pgn IS NOT NULL", (key,)
             ).fetchone()
         return row is not None
+
+    def progress_by_link(self, links: list[str]) -> dict[str, GameProgress]:
+        """Retry progress for each stored game whose link is in ``links``.
+
+        Games never analyzed here are left out; one analyzed with no mistakes
+        of yours has ``mistakes == 0``.
+        """
+        if not links:
+            return {}
+        marks = ", ".join("?" * len(links))
+        with self.connect() as conn:
+            rows = conn.execute(
+                f"""
+                SELECT g.link,
+                       COUNT(s.mistake_id) AS mistakes,
+                       COALESCE(SUM(s.solved), 0) AS solved,
+                       COALESCE(SUM(s.revealed AND NOT s.solved), 0) AS shown
+                FROM games g
+                LEFT JOIN mistakes m ON m.game_id = g.id
+                LEFT JOIN mistake_stats s ON s.mistake_id = m.id
+                WHERE g.link IN ({marks})
+                GROUP BY g.id
+                """,
+                list(links),
+            ).fetchall()
+        return {r["link"]: GameProgress(r["mistakes"], r["solved"], r["shown"]) for r in rows}
 
     def mistake_game(self, mistake_id: int) -> sqlite3.Row | None:
         """The game a stored mistake came from: its ``pgn``, ``link``, ``my_color`` and the ``ply``."""
