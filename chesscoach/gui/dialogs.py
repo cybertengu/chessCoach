@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from PySide6.QtCore import QSettings, Qt, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
@@ -23,6 +25,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..chesscom import ChessComGame, recent_games
+from ..db import DatabaseError, GameProgress
 from .keymap import BINDINGS, CTRL_SHORTCUTS, LINE_COMMANDS, Mode
 from .tasks import TaskThread
 
@@ -200,14 +203,41 @@ class PastePGNDialog(QDialog):
         return self.editor.toPlainText()
 
 
-class ChessComDialog(QDialog):
-    """Fetch a user's recent games and pick one to analyze."""
+ProgressLookup = Callable[[list[str]], dict[str, GameProgress]]
 
-    def __init__(self, parent: QWidget | None = None) -> None:
+
+def progress_mark(progress: GameProgress | None) -> tuple[str, str]:
+    """(prefix, suffix) marking how far you've got with a game's mistakes.
+
+    ✓ means nothing is left to puzzle out, ◐ that you've started, ○ that
+    you've analyzed the game but not retried anything yet. A game never
+    opened here gets no mark.
+    """
+    if progress is None:
+        return "    ", ""
+    if progress.mistakes == 0:
+        return "✓  ", "  · no mistakes"
+    suffix = f"  · {progress.solved}/{progress.mistakes} solved"
+    if progress.shown:
+        suffix += f", {progress.shown} shown"
+    if progress.done:
+        return "✓  ", suffix
+    return ("◐  " if progress.solved or progress.shown else "○  "), suffix
+
+
+class ChessComDialog(QDialog):
+    """Fetch a user's recent games and pick one to analyze.
+
+    With ``progress``, each game you've already analyzed is marked with how
+    many of its mistakes you've solved, so you can tell which ones are done.
+    """
+
+    def __init__(self, parent: QWidget | None = None, progress: ProgressLookup | None = None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Import from Chess.com")
-        self.resize(620, 460)
+        self.resize(720, 460)
         self._thread: TaskThread | None = None
+        self._progress = progress
         self.selected: ChessComGame | None = None
 
         layout = QVBoxLayout(self)
@@ -258,17 +288,28 @@ class ChessComDialog(QDialog):
         self._thread.finished.connect(lambda: self.fetch_button.setEnabled(True))
         self._thread.start()
 
+    def _lookup_progress(self, games: list[ChessComGame]) -> dict[str, GameProgress]:
+        if self._progress is None:
+            return {}
+        try:
+            return self._progress([g.url for g in games if g.url])
+        except DatabaseError:  # the list is still usable without the marks
+            return {}
+
     def _show_games(self, name: str, games: list[ChessComGame]) -> None:
         self.games.clear()
+        progress = self._lookup_progress(games)
         for game in games:
-            item = QListWidgetItem(game.describe(name))
+            prefix, suffix = progress_mark(progress.get(game.url))
+            item = QListWidgetItem(prefix + game.describe(name) + suffix)
             item.setData(Qt.ItemDataRole.UserRole, game)
             self.games.addItem(item)
         if games:
             self.games.setCurrentRow(0)
             self.games.setFocus()
         self.status.setText(
-            f"{len(games)} games. j/k to choose, Enter to analyze, / to change the username."
+            f"{len(games)} games. ✓ done · ◐ started · ○ analyzed, not retried yet.  "
+            "j/k to choose, Enter to analyze, / to change the username."
         )
 
     def _show_error(self, message: str) -> None:

@@ -718,3 +718,52 @@ def test_normal_size_is_remembered_and_not_mistaken_for_maximized(qapp):
     window._practice.close()
     window.close()
     QtCore.QSettings().remove("window")
+
+
+def test_chesscom_list_marks_how_far_each_game_got(qapp):
+    from chesscoach.chesscom import ChessComGame
+    from chesscoach.db import GameProgress
+    from chesscoach.gui.dialogs import ChessComDialog
+
+    def game(n):
+        return ChessComGame(
+            url=f"https://www.chess.com/game/live/{n}", pgn="", white="UsagiTengu", black="Opp",
+            white_result="win", black_result="resigned", white_rating=None, black_rating=None,
+            time_class="rapid", time_control="600", end_time=None, rules="chess",
+        )
+
+    progress = {
+        game(1).url: GameProgress(mistakes=3, solved=3, shown=0),
+        game(2).url: GameProgress(mistakes=4, solved=1, shown=1),
+        game(3).url: GameProgress(mistakes=2, solved=0, shown=0),
+        game(4).url: GameProgress(mistakes=0, solved=0, shown=0),
+        game(5).url: GameProgress(mistakes=2, solved=1, shown=1),
+    }
+    asked = []
+
+    def lookup(links):
+        asked.append(links)
+        return {link: p for link, p in progress.items() if link in links}
+
+    dialog = ChessComDialog(progress=lookup)
+    dialog._show_games("UsagiTengu", [game(n) for n in range(1, 7)])
+    texts = [dialog.games.item(i).text() for i in range(dialog.games.count())]
+    assert asked == [[game(n).url for n in range(1, 7)]]
+    assert texts[0].startswith("✓") and texts[0].endswith("3/3 solved")
+    assert texts[1].startswith("◐") and texts[1].endswith("1/4 solved, 1 shown")
+    assert texts[2].startswith("○") and texts[2].endswith("0/2 solved")
+    assert texts[3].startswith("✓") and texts[3].endswith("no mistakes")
+    assert texts[4].startswith("✓") and texts[4].endswith("1/2 solved, 1 shown")
+    assert texts[5].startswith(" ") and "solved" not in texts[5]  # never analyzed
+
+
+def test_chesscom_list_works_without_the_database(qapp):
+    from chesscoach.db import DatabaseError
+    from chesscoach.gui.dialogs import ChessComDialog
+
+    def broken(_links):
+        raise DatabaseError("disk on fire")
+
+    dialog = ChessComDialog(progress=broken)
+    dialog._show_games("UsagiTengu", [])
+    assert dialog.games.count() == 0
