@@ -403,7 +403,7 @@ class MainWindow(QMainWindow):
             self.load_game(game, "pasted game")
 
     def import_chesscom(self) -> None:
-        dialog = ChessComDialog(self)
+        dialog = ChessComDialog(self, progress=self.db.progress_by_link)
         if dialog.exec() and dialog.selected:
             try:
                 game = read_game(dialog.selected.pgn)
